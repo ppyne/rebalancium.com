@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 - 2026-12-22
+
+- Deterministic multithreaded C++17 grid optimizer for weights, bands and steps.
+- Chronological training/validation split with training-only ranking.
+- Relative buy-and-hold benchmark for each target weight.
+- Optional minimum trade notional and maximum total relative transaction cost.
+- Regression tests for worker determinism, holdout isolation and execution filters.
+
 ## 0.2.0 - 2026-12-22
 
 - Public spot-market archive downloader with no API credentials.

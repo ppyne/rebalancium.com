@@ -1,12 +1,12 @@
 CXX ?= g++
-CXXFLAGS ?= -O2 -Wall -Wextra -Wpedantic -std=c++17
+CXXFLAGS ?= -O2 -Wall -Wextra -Wpedantic -std=c++17 -pthread
 
-rebalancium: src/main.cpp
+rebalancium: src/main.cpp src/optimizer.hpp
 	$(CXX) $(CXXFLAGS) -o $@ $<
 
 test: rebalancium
 	python3 tests/test.py
-	python3 -m unittest discover -s tests -p test_fetch.py
+	python3 -m unittest discover -s tests -p "test_*.py"
 
 clean:
 	rm -f rebalancium

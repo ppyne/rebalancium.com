@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.2.0 | **License:** BSD-3-Clause |
+**Version:** 0.3.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 Rebalancium is currently an offline research prototype. It does not connect
@@ -125,6 +125,80 @@ All strategies share identical inputs. Initial purchase and final liquidation
 costs are excluded. The last observation can trigger a rebalance if it
 coincides with a check. Final values are marked to market, not cash proceeds.
 
+## Strategy optimizer
+
+The C++17 optimizer evaluates a discrete grid of target allocations, band
+thresholds and checking frequencies, using the same engine as the ordinary
+simulator. It parses the market data once and distributes the independent
+simulations across worker threads (four by default on a Raspberry Pi 5).
+
+```sh
+./rebalancium optimize data/downloads/BTCUSDC-1h-2025-01_2025-12.csv \
+  --weights 20:80:5 --bands 0,0.1:7.5:0.1 \
+  --steps 1,4,12,24,72,168,720 --threads 4 \
+  --train-pct 70 --top 20 --rank excess --output optimization.csv
+```
+
+Grid axes accept comma-separated values and inclusive `start:end:step`
+ranges. Weight and band units are percentage and percentage points,
+respectively. A band of zero denotes periodic rebalancing. Steps count
+CSV intervals rather than absolute time. The example explores 6,916
+configurations. Use smaller grids for large minute-level datasets; the
+search is exhaustive, with a limit of 100,000 candidates per run.
+
+### Training and validation
+
+The quote series is split chronologically by number of return intervals.
+Training and validation share exactly one boundary quote, but no return
+interval. Each segment starts independently with the same initial capital
+and target allocation. The validation segment is not a continuation of
+the training portfolio.
+
+Only training data determines the ranking and which candidates are selected.
+The top N candidates are then evaluated on the validation segment, and the
+CSV preserves the training rank, regardless of validation performance.
+This is one holdout split, not walk-forward analysis. Repeatedly altering
+parameters based on the validation results can overfit that segment.
+
+Ranking metrics (training only):
+
+- `excess` (default): highest excess return versus the buy-and-hold
+  portfolio with the same initial target weight, in percentage points.
+- `return`: highest absolute cumulative portfolio return.
+- `drawdown`: lowest sampled maximum drawdown.
+- `trades`: fewest swaps; inactive candidates can rank first.
+
+Ties are resolved by higher training final value, fewer trades, then
+deterministic grid order. The output shows returns, excess returns,
+drawdowns, trade counts and fees separately for each segment. Training and
+validation periods may have different durations, so their cumulative returns
+are not directly comparable as annualized rates.
+
+A grid optimizes strategy parameters, not the market's fee schedule.
+Pass capital, fee and cash yield as fixed assumptions for each experiment
+(`--capital`, `--fee-bps`, `--fixed-fee`, `--cash-apy`). Run the same
+grid under multiple scenarios to examine cost sensitivity.
+
+### Cost-aware execution filters
+
+Both the ordinary simulator and optimizer accept:
+
+- `--min-trade N`: require at least N USD of swap notional.
+- `--max-cost-bps N`: reject a trade if its total simulated fees divided
+  by its notional exceed N basis points.
+
+For example, require at least 5 USD per trade and a maximum relative trading
+cost of 50 bps (0.5%):
+
+```sh
+./rebalancium data/btc_2025.csv --min-trade 5 --max-cost-bps 50
+```
+
+Filters are disabled by default, preserving the 0.2.0 accounting results.
+They are execution gates, not a forecast of the economic benefit of a swap;
+adaptive volatility thresholds and multi-period robustness analysis remain
+future work.
+
 ## Accounting
 
 Before a trade, B is the risky asset value, V the portfolio value, w the
@@ -160,7 +234,7 @@ Backtest performance is not a forecast.
 
 ## Roadmap
 
-1. Multi-period and out-of-sample evaluation with downloadable minute/hour histories.
+1. Walk-forward and multi-period evaluation with downloadable minute/hour histories.
 2. Trade journals, equity curves, and rolling volatility.
 3. Adaptive rebalancing thresholds based on fees and volatility.
 4. DEX execution and variable lending yield models.

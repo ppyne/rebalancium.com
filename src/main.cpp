@@ -1,4 +1,9 @@
 #include <algorithm>
+#include <atomic>
+#include <exception>
+#include <mutex>
+#include <thread>
+#include <filesystem>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -15,6 +20,7 @@ struct Quote { std::string date; std::int64_t seconds; double price; };
 struct Config {
     double capital = 1000, weight = .5, fee = .001, fixed = .1, apy = 0;
     std::size_t step = 1;
+    double min_trade = 0, max_cost = std::numeric_limits<double>::infinity();
     std::vector<double> thresholds{.01,.02,.03,.05,.075};
     std::string path, output;
 };
@@ -74,16 +80,18 @@ std::string threshold_name(double t) {
     std::ostringstream s; s<<"band_"<<std::setprecision(8)<<100*t<<"pp"; return s.str();
 }
 Result simulate(const std::vector<Quote>& q, const Config& c,
-                std::string name, double w, bool periodic, double band) {
+                std::string name, double w, bool periodic, double band,
+                std::size_t begin=0, std::size_t end=0) {
+    if(end==0) end=q.size();
     Result r; r.name=std::move(name);
     double risky=c.capital*w, cash=c.capital*(1-w), peak=c.capital;
     const double year=365.25*86400.;
-    for(std::size_t i=1;i<q.size();++i) {
+    for(std::size_t i=begin+1;i<end;++i) {
         risky *= q[i].price/q[i-1].price;
-        cash *= std::pow(1+c.apy,(q[i].seconds-q[i-1].seconds)/year);
+        if(c.apy!=0) cash *= std::pow(1+c.apy,(q[i].seconds-q[i-1].seconds)/year);
         double value=risky+cash;
         if(!std::isfinite(value) || value<=0) throw std::runtime_error("Portfolio overflow or underflow");
-        if(w>0 && w<1 && i%c.step==0 &&
+        if(w>0 && w<1 && (i-begin)%c.step==0 &&
            (periodic || std::abs(risky/value-w)+1e-12>=band)) {
             double deviation=risky-w*value;
             // Target risky asset = w * final NAV, after paying fees from cash.
@@ -91,12 +99,12 @@ Result simulate(const std::vector<Quote>& q, const Config& c,
                 bool sell=deviation>0;
                 double amount=sell ? (deviation+w*c.fixed)/(1-w*c.fee)
                                    : (-deviation-w*c.fixed)/(1+w*c.fee);
-                if(amount>0) {
+                if(amount>0 && amount>=c.min_trade) {
                     double fee=amount*c.fee+c.fixed;
                     double new_risky=risky+(sell?-amount:amount);
                     double new_cash=cash+(sell?amount:-amount)-fee;
                     // Skip impossible or counterproductive transactions (never borrow).
-                    if(new_risky>=0 && new_cash>=0 && fee<value &&
+                    if(new_risky>=0 && new_cash>=0 && fee<value && fee/amount<=c.max_cost &&
                         std::abs(new_risky/(new_risky+new_cash)-w) < std::abs(deviation/value)) {
                         risky=new_risky; cash=new_cash;
                         ++r.trades; r.turnover+=amount; r.fees+=fee;
@@ -112,7 +120,7 @@ Result simulate(const std::vector<Quote>& q, const Config& c,
     return r;
 }
 void usage() {
-    std::cout<<"Rebalancium 0.2.0\nUsage: rebalancium CSV [options]\n"
+    std::cout<<"Rebalancium 0.3.0\nUsage: rebalancium CSV [options]\n       rebalancium optimize CSV [options]\n"
       "  --capital N          Initial portfolio USD (default 1000)\n"
       "  --weight P           Risky asset target percent (50)\n"
       "  --fee-bps N          Variable cost, basis points of notional (10)\n"
@@ -120,7 +128,17 @@ void usage() {
       "  --cash-apy P         Constant effective annual cash yield % (0)\n"
       "  --step N             Check every N CSV intervals (1)\n"
       "  --thresholds P,...   Bands in percentage points (1,2,3,5,7.5)\n"
-      "  --output FILE        Write results CSV\n";
+      "  --min-trade N        Minimum trade notional in USD (0)\n"
+      "  --max-cost-bps N     Maximum relative trading cost in bps (unlimited)\n"
+      "  --output FILE        Write results CSV\n"
+      "Optimizer options (rebalancium optimize --help):\n"
+      "  --weights LIST       Target weights in percent, list or start:end:step\n"
+      "  --bands LIST         Bands in percentage points; 0 means periodic\n"
+      "  --steps LIST         Check intervals, integers\n"
+      "  --train-pct P        First P% of intervals for training (70)\n"
+      "  --threads N          Worker threads (default: available cores, max 4)\n"
+      "  --top N              Number of training-ranked candidates to validate (20)\n"
+      "  --rank METRIC        excess, return, drawdown, or trades (excess)\n";
 }
 Config parse(int argc,char** argv) {
     Config c; c.path=argv[1];
@@ -133,6 +151,8 @@ Config parse(int argc,char** argv) {
         else if(key=="--fee-bps") c.fee=number(v)/10000;
         else if(key=="--fixed-fee") c.fixed=number(v);
         else if(key=="--cash-apy") c.apy=number(v)/100;
+        else if(key=="--min-trade") c.min_trade=number(v);
+        else if(key=="--max-cost-bps") c.max_cost=number(v)/10000;
         else if(key=="--step") {
             double n=number(v);
             if(n<1 || n>1e9 || std::floor(n)!=n) throw std::runtime_error("Invalid step");
@@ -145,13 +165,17 @@ Config parse(int argc,char** argv) {
         else throw std::runtime_error("Unknown option: "+key);
     }
     if(c.capital<=0 || c.weight<=0 || c.weight>=1 || c.fee<0 || c.fee>=1 ||
-       c.fixed<0 || c.apy<=-1) throw std::runtime_error("Parameter out of range");
+       c.fixed<0 || c.apy<=-1 || c.min_trade<0 || c.max_cost<0) throw std::runtime_error("Parameter out of range");
     for(double t:c.thresholds) if(t<=0 || t>=1) throw std::runtime_error("Threshold must be between 0 and 100 pp");
     return c;
 }
+// The optimizer shares the accounting engine with the ordinary simulator.
+#include "optimizer.hpp"
+
 int main(int argc,char** argv) {
     try {
         if(argc==1 || std::string(argv[1])=="--help") { usage(); return argc==1?1:0; }
+        if(std::string(argv[1])=="optimize") return optimize(argc,argv);
         Config c=parse(argc,argv);
         auto q=read_csv(c.path);
         std::vector<Result> r;
