@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.5.0 | **License:** BSD-3-Clause |
+**Version:** 0.6.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 Rebalancium is currently an offline research prototype. It does not connect
@@ -363,3 +363,82 @@ Minimal dependencies, reproducible research, energy efficiency,
 self-custody, transparency, and decentralized execution.
 
 See LICENSE for the BSD 3-Clause terms.
+
+
+## Market regime experiments
+
+The `regime` command compares predefined, untrained allocation rules on one
+continuous portfolio per strategy. It is an experiment in trend following and
+risk control, not a forecast or investment recommendation.
+
+For hourly crypto data, the defaults are a 200-day SMA/EMA (4800 observations),
+90-day momentum (2160 return intervals), 30-day volatility (720 return
+intervals), daily checks (24 intervals), 80% risk-on and 20% risk-off targets.
+The initial exposure is 55% and the fixed band is five percentage points.
+These are illustrative parameters, not optimized or recommended values.
+For non-hourly inputs, explicitly change the lookbacks and check frequency.
+
+To compare with the 16-fold BTCUSDT walk-forward experiment:
+
+```sh
+DATA=data/downloads/BTCUSDT-1h-2021-01_2025-12.csv
+./rebalancium regime "$DATA" \
+  --start 2022-01-01T14:00:00Z --end 2025-12-11T15:00:00Z \
+  --weight 55 --risk-on 80 --risk-off 20 \
+  --lookback 4800 --momentum 2160 --vol-window 720 --step 24 \
+  --target-vol 30 --band 5 \
+  --output regime.csv --equity regime-equity.csv --trades regime-trades.csv
+```
+
+| Strategy | Rule |
+|---|---|
+| sma | Risk-on when price exceeds its trailing simple moving average; otherwise risk-off. |
+| ema | Same rule with an exponential moving average (alpha = 2/(N+1), seeded at first quote). |
+| momentum | Risk-on when the trailing price return is positive; otherwise risk-off. |
+| trend_combo | Risk-on only when SMA and momentum both indicate an uptrend. |
+| trend_vol | Combined trend target capped by target annual volatility / estimated annual asset volatility, without leverage. |
+| fixed_band | Fixed initial target; rebalance on weight deviation at least the specified band. |
+| buy_hold | Same initial allocation, no rebalancing. |
+| cash | 100% cash. |
+| risky_asset | 100% risky asset. |
+
+All mixed accounts start with the same initial weight without entry fees.
+The first check is the first quote after the evaluation start; subsequent
+checks occur every `--step` observations. Indicators end at the preceding
+close and trades execute at the current close; no future quote is used.
+The fixed-band control uses the current observed weight and the current
+close execution assumption, as in the original simulator. Directional
+strategies trade only when their desired target changes relative to the
+last successfully applied target. Rejected changes are retried at later
+checks if still desired. The volatility rule additionally requires a target
+change of at least `--band` pp relative to the last applied target; actual
+exposure may drift. Its target-volatility input is **not** a hard limit on
+realized portfolio volatility.
+
+Volatility is the annualized root mean square of log returns (zero drift
+assumption), using actual elapsed seconds across the trailing window:
+sqrt(sum(log-return squared) * seconds-per-year / elapsed-seconds).
+This handles gaps without interpolating prices, but a missing observation
+still hides intragap price movement. The observation counts used for
+SMA, EMA, momentum and scheduling are not elapsed calendar durations.
+EMA uses all earlier input history. At least max(lookback, momentum,
+vol-window)+1 quotes must precede the first evaluation trade; by default
+the evaluation starts at index max(lookback, momentum, vol-window)+1.
+Explicit start/end must match input timestamps and provide a nonempty
+evaluation period. No liquidation fees are charged. Execution at observed
+closes is a simplified model; liquidity, latency, spreads and market
+impact are not separately modeled.
+
+The CSV summary includes CAGR, sampled global maximum drawdown, Calmar
+(CAGR / maximum drawdown, blank if zero), annualized Sharpe at zero risk-free
+rate (blank for irregular sampling or zero variance), turnover and fees.
+The equity report records observed signals only at check points and carries
+desired targets forward between checks; targets are not actual holdings.
+The journal records successful trades, with the signal timestamp, costs,
+before/after NAV and target weight. The account cost options from other
+commands are supported, including cash APY and transaction gates.
+
+These rules may be compared with previous walk-forward results on matching
+dates and costs. However, the dataset has already been inspected; this is
+retrospective research, not an untouched out-of-sample test. Prefer later,
+unseen periods and additional assets for independent validation.

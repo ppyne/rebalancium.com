@@ -15,3 +15,7 @@ __pycache__/
 /continuous.csv
 /equity.csv
 /trades.csv
+
+/regime.csv
+/regime-equity.csv
+/regime-trades.csv

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 - 2026-12-22
+
+- Causal SMA, EMA, momentum, combined trend and volatility-adjusted allocation experiments.
+- Fixed-band, buy-and-hold, cash and risky-asset controls on matching evaluation dates.
+- Calmar ratio, equity and signal reports, and fee-aware trade journals.
+- Synthetic tests for signal lag, future-data isolation, accounting and cost gates.
+
 ## 0.5.0 - 2026-12-22
 
 - Continuous walk-forward portfolio accounting with carried holdings and cash accrual.

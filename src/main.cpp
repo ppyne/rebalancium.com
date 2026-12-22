@@ -94,6 +94,8 @@ Trade rebalance_trade(double& risky,double& cash,double w,const Config& c) {
     double fee=amount*c.fee+c.fixed;
     double new_risky=risky+(sell?-amount:amount);
     double new_cash=cash+(sell?amount:-amount)-fee;
+    if(new_cash<0 && new_cash>=-1e-14*value) new_cash=0;
+    if(new_risky<0 && new_risky>=-1e-14*value) new_risky=0;
     // Never borrow, and skip trades that cannot improve the target deviation.
     if(new_risky<0 || new_cash<0 || fee>=value || fee/amount>c.max_cost ||
        std::abs(new_risky/(new_risky+new_cash)-w)>=std::abs(deviation/value)) return {};
@@ -127,7 +129,7 @@ Result simulate(const std::vector<Quote>& q, const Config& c,
     return r;
 }
 void usage() {
-    std::cout<<"Rebalancium 0.5.0\nUsage: rebalancium CSV [options]\n       rebalancium optimize CSV [options]\n       rebalancium walkforward CSV [options]\n"
+    std::cout<<"Rebalancium 0.6.0\nUsage: rebalancium CSV [options]\n       rebalancium optimize CSV [options]\n       rebalancium walkforward CSV [options]\n       rebalancium regime CSV [options]\n"
       "  --capital N          Initial portfolio USD (default 1000)\n"
       "  --weight P           Risky asset target percent (50)\n"
       "  --fee-bps N          Variable cost, basis points of notional (10)\n"
@@ -152,7 +154,21 @@ void usage() {
       "  --summary FILE       Write aggregate validation metrics CSV\n"
       "  --continuous FILE    Write continuous portfolio metrics CSV\n"
       "  --equity FILE        Write continuous equity curve CSV\n"
-      "  --trades FILE        Write continuous transaction journal CSV\n";
+      "  --trades FILE        Write continuous transaction journal CSV\n"
+      "Regime options (same cost options; defaults assume hourly crypto quotes):\n"
+      "  --lookback N         SMA/EMA lookback in quotes (4800)\n"
+      "  --momentum N         Momentum lookback in intervals (2160)\n"
+      "  --vol-window N       Volatility lookback in intervals (720)\n"
+      "  --step N             Check every N intervals (24)\n"
+      "  --weight P           Common initial risky weight (55)\n"
+      "  --risk-on P          Bullish target weight (80)\n"
+      "  --risk-off P         Defensive target weight (20)\n"
+      "  --target-vol P       Annualized volatility cap input (30)\n"
+      "  --band P             Fixed band and volatility target change minimum pp (5)\n"
+      "  --start DATE         Evaluation start, exact CSV timestamp\n"
+      "  --end DATE           Evaluation end, exact CSV timestamp\n"
+      "  --equity FILE        Equity and indicators CSV\n"
+      "  --trades FILE        Transaction journal CSV\n";
 }
 Config parse(int argc,char** argv) {
     Config c; c.path=argv[1];
@@ -186,12 +202,14 @@ Config parse(int argc,char** argv) {
 // The optimizer shares the accounting engine with the ordinary simulator.
 #include "optimizer.hpp"
 #include "walkforward.hpp"
+#include "regime.hpp"
 
 int main(int argc,char** argv) {
     try {
         if(argc==1 || std::string(argv[1])=="--help") { usage(); return argc==1?1:0; }
         if(std::string(argv[1])=="optimize") return optimize(argc,argv);
         if(std::string(argv[1])=="walkforward") return walkforward(argc,argv);
+        if(std::string(argv[1])=="regime") return regime(argc,argv);
         Config c=parse(argc,argv);
         auto q=read_csv(c.path);
         std::vector<Result> r;
