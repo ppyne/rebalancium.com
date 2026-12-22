@@ -1,0 +1,180 @@
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <regex>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+struct Quote { std::string date; std::int64_t seconds; double price; };
+struct Config {
+    double capital = 1000, weight = .5, fee = .001, fixed = .1, apy = 0;
+    std::size_t step = 1;
+    std::vector<double> thresholds{.01,.02,.03,.05,.075};
+    std::string path, output;
+};
+struct Result {
+    std::string name;
+    double final = 0, drawdown = 0, fees = 0, turnover = 0;
+    std::size_t trades = 0;
+};
+double number(const std::string& s) {
+    std::size_t pos = 0;
+    double v = std::stod(s, &pos);
+    if(pos != s.size() || !std::isfinite(v)) throw std::runtime_error("Invalid number: "+s);
+    return v;
+}
+bool leap(int y) { return y%4==0 && (y%100!=0 || y%400==0); }
+std::int64_t timestamp(const std::string& s) {
+    static const std::regex re(R"(^([0-9]{4})-([0-9]{2})-([0-9]{2})(T([0-9]{2}):([0-9]{2}):([0-9]{2})Z)?$)");
+    std::smatch m;
+    if(!std::regex_match(s,m,re)) throw std::runtime_error("Expected UTC ISO date: "+s);
+    int y=std::stoi(m[1]), mo=std::stoi(m[2]), d=std::stoi(m[3]);
+    int h=m[4].matched?std::stoi(m[5]):0, mi=m[4].matched?std::stoi(m[6]):0,
+        se=m[4].matched?std::stoi(m[7]):0;
+    int md[]={31,28+int(leap(y)),31,30,31,30,31,31,30,31,30,31};
+    if(y<1970 || mo<1 || mo>12 || d<1 || d>md[mo-1] || h>23 || mi>59 || se>59)
+        throw std::runtime_error("Invalid calendar date: "+s);
+    std::int64_t days=0;
+    for(int i=1970;i<y;++i) days+=365+leap(i);
+    for(int i=1;i<mo;++i) days+=md[i-1];
+    return (days+d-1)*86400+h*3600+mi*60+se;
+}
+std::vector<Quote> read_csv(const std::string& path) {
+    std::ifstream in(path);
+    if(!in) throw std::runtime_error("Cannot open "+path);
+    std::vector<Quote> data;
+    std::string line;
+    std::size_t lineno=0;
+    while(std::getline(in,line)) {
+        ++lineno;
+        if(!line.empty() && line.back()=='\r') line.pop_back();
+        if(line.empty() || line[0]=='#') continue;
+        if(line=="timestamp,price" && data.empty()) continue;
+        try {
+            auto k=line.find(',');
+            if(k==std::string::npos || line.find(',',k+1)!=std::string::npos)
+                throw std::runtime_error("Expected timestamp,price");
+            Quote q{line.substr(0,k),0,number(line.substr(k+1))};
+            q.seconds=timestamp(q.date);
+            if(q.price<=0 || (!data.empty() && q.seconds<=data.back().seconds))
+                throw std::runtime_error("Price must be positive, dates strictly increasing");
+            data.push_back(q);
+        } catch(const std::exception& e) { throw std::runtime_error("CSV line "+std::to_string(lineno)+": "+e.what()); }
+    }
+    if(data.size()<2) throw std::runtime_error("Need at least two prices");
+    return data;
+}
+std::string threshold_name(double t) {
+    std::ostringstream s; s<<"band_"<<std::setprecision(8)<<100*t<<"pp"; return s.str();
+}
+Result simulate(const std::vector<Quote>& q, const Config& c,
+                std::string name, double w, bool periodic, double band) {
+    Result r; r.name=std::move(name);
+    double risky=c.capital*w, cash=c.capital*(1-w), peak=c.capital;
+    const double year=365.25*86400.;
+    for(std::size_t i=1;i<q.size();++i) {
+        risky *= q[i].price/q[i-1].price;
+        cash *= std::pow(1+c.apy,(q[i].seconds-q[i-1].seconds)/year);
+        double value=risky+cash;
+        if(!std::isfinite(value) || value<=0) throw std::runtime_error("Portfolio overflow or underflow");
+        if(w>0 && w<1 && i%c.step==0 &&
+           (periodic || std::abs(risky/value-w)+1e-12>=band)) {
+            double deviation=risky-w*value;
+            // Target risky asset = w * final NAV, after paying fees from cash.
+            if(std::abs(deviation)>1e-12*value && cash+risky>c.fixed) {
+                bool sell=deviation>0;
+                double amount=sell ? (deviation+w*c.fixed)/(1-w*c.fee)
+                                   : (-deviation-w*c.fixed)/(1+w*c.fee);
+                if(amount>0) {
+                    double fee=amount*c.fee+c.fixed;
+                    double new_risky=risky+(sell?-amount:amount);
+                    double new_cash=cash+(sell?amount:-amount)-fee;
+                    // Skip impossible or counterproductive transactions (never borrow).
+                    if(new_risky>=0 && new_cash>=0 && fee<value &&
+                        std::abs(new_risky/(new_risky+new_cash)-w) < std::abs(deviation/value)) {
+                        risky=new_risky; cash=new_cash;
+                        ++r.trades; r.turnover+=amount; r.fees+=fee;
+                    }
+                }
+            }
+        }
+        value=risky+cash;
+        peak=std::max(peak,value);
+        r.drawdown=std::max(r.drawdown,1-value/peak);
+    }
+    r.final=risky+cash;
+    return r;
+}
+void usage() {
+    std::cout<<"Rebalancium 0.1.0\nUsage: rebalancium CSV [options]\n"
+      "  --capital N          Initial portfolio USD (default 1000)\n"
+      "  --weight P           Risky asset target percent (50)\n"
+      "  --fee-bps N          Variable cost, basis points of notional (10)\n"
+      "  --fixed-fee N        Fixed USD cost per trade (0.10)\n"
+      "  --cash-apy P         Constant effective annual cash yield % (0)\n"
+      "  --step N             Check every N CSV intervals (1)\n"
+      "  --thresholds P,...   Bands in percentage points (1,2,3,5,7.5)\n"
+      "  --output FILE        Write results CSV\n";
+}
+Config parse(int argc,char** argv) {
+    Config c; c.path=argv[1];
+    for(int i=2;i<argc;++i) {
+        std::string key=argv[i];
+        if(++i>=argc) throw std::runtime_error("Missing value for "+key);
+        std::string v=argv[i];
+        if(key=="--capital") c.capital=number(v);
+        else if(key=="--weight") c.weight=number(v)/100;
+        else if(key=="--fee-bps") c.fee=number(v)/10000;
+        else if(key=="--fixed-fee") c.fixed=number(v);
+        else if(key=="--cash-apy") c.apy=number(v)/100;
+        else if(key=="--step") {
+            double n=number(v);
+            if(n<1 || n>1e9 || std::floor(n)!=n) throw std::runtime_error("Invalid step");
+            c.step=static_cast<std::size_t>(n);
+        } else if(key=="--thresholds") {
+            c.thresholds.clear(); std::istringstream ss(v); std::string item;
+            while(std::getline(ss,item,',')) c.thresholds.push_back(number(item)/100);
+            if(c.thresholds.empty() || v.back()==',') throw std::runtime_error("Empty threshold");
+        } else if(key=="--output") c.output=v;
+        else throw std::runtime_error("Unknown option: "+key);
+    }
+    if(c.capital<=0 || c.weight<=0 || c.weight>=1 || c.fee<0 || c.fee>=1 ||
+       c.fixed<0 || c.apy<=-1) throw std::runtime_error("Parameter out of range");
+    for(double t:c.thresholds) if(t<=0 || t>=1) throw std::runtime_error("Threshold must be between 0 and 100 pp");
+    return c;
+}
+int main(int argc,char** argv) {
+    try {
+        if(argc==1 || std::string(argv[1])=="--help") { usage(); return argc==1?1:0; }
+        Config c=parse(argc,argv);
+        auto q=read_csv(c.path);
+        std::vector<Result> r;
+        r.push_back(simulate(q,c,"cash",0,false,2));
+        r.push_back(simulate(q,c,"risky_asset",1,false,2));
+        r.push_back(simulate(q,c,"buy_hold",c.weight,false,2));
+        r.push_back(simulate(q,c,"periodic",c.weight,true,0));
+        for(auto t:c.thresholds) r.push_back(simulate(q,c,threshold_name(t),c.weight,false,t));
+        auto print=[&](std::ostream& o){
+            o<<"strategy,final_usd,return_pct,max_drawdown_pct,trades,turnover_usd,fees_usd\n";
+            o<<std::fixed<<std::setprecision(6);
+            for(auto& x:r) o<<x.name<<','<<x.final<<','<<100*(x.final/c.capital-1)<<','
+                <<100*x.drawdown<<','<<x.trades<<','<<x.turnover<<','<<x.fees<<'\n';
+        };
+        std::cerr<<"Period: "<<q.front().date<<" to "<<q.back().date
+                 <<" | "<<q.size()<<" quotes | check every "<<c.step<<" interval(s)\n";
+        print(std::cout);
+        if(!c.output.empty()) {
+            std::ofstream out(c.output);
+            if(!out) throw std::runtime_error("Cannot write output");
+            print(out); out.flush();
+            if(!out) throw std::runtime_error("Output write failed");
+        }
+        return 0;
+    } catch(const std::exception& e) {std::cerr<<"Error: "<<e.what()<<'\n'; return 2;}
+}
