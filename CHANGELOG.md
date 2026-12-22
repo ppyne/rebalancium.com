@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 - 2026-12-22
+
+- Deterministic hourly regime sensitivity driver using the existing C++ engine.
+- 24 single-axis/baseline and 68 interaction-profile scenarios.
+- Common-date multi-asset comparisons with preserved cost assumptions and controls.
+- Detailed, scenario-level and asset-level CSV reports without performance selection.
+- Bounded parallel runs, hourly input validation, and report safety tests.
+
 ## 0.6.0 - 2026-12-22
 
 - Causal SMA, EMA, momentum, combined trend and volatility-adjusted allocation experiments.

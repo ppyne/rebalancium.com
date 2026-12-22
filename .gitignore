@@ -19,3 +19,5 @@ __pycache__/
 /regime.csv
 /regime-equity.csv
 /regime-trades.csv
+
+/reports/

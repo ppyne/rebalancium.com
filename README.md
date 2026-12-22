@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.6.0 | **License:** BSD-3-Clause |
+**Version:** 0.7.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 Rebalancium is currently an offline research prototype. It does not connect
@@ -442,3 +442,105 @@ These rules may be compared with previous walk-forward results on matching
 dates and costs. However, the dataset has already been inspected; this is
 retrospective research, not an untouched out-of-sample test. Prefer later,
 unseen periods and additional assets for independent validation.
+
+## Regime robustness experiments
+
+The Python standard-library driver `scripts/robustness.py` runs the existing
+C++ regime engine on the same predefined parameter scenarios for every
+supplied asset. It does not fit, rank, or select a winner.
+
+The default `interactions` profile runs 68 unique scenarios per asset. The
+`axes` profile runs 24: the unchanged 0.6.0 baseline and every single-axis
+change. The interaction profile adds the remaining combinations for three
+pairs (SMA/EMA lookback × momentum, risk-on × risk-off, check step × fee).
+The baseline and one-axis points are shared, not counted again in pairs.
+This is a local sensitivity design around the baseline, not a full
+Cartesian product or an independent out-of-sample study.
+
+| Axis | Tested values |
+|---|---|
+| SMA/EMA lookback (days) | 50, 100, 150, 200, 250, 300 |
+| Momentum lookback (days) | 30, 60, 90, 120, 180 |
+| Risk-on weight (%) | 60, 70, 80, 90 |
+| Risk-off weight (%) | 0, 10, 20, 30, 40 |
+| Check step (hours) | 4, 12, 24, 72 |
+| Variable fee (bps) | 1, 5, 10, 30, 50 |
+
+The initial mixed weight (55%), volatility window (30 days), target
+volatility input (30%) and band (5 pp) remain fixed. Default capital is
+1000 USD, fixed fee 0.10 USD, cash APY zero. The last three account settings
+can be changed for the entire experiment. Volatility and band sensitivity
+are deliberately deferred; the driver evaluates all nine existing regime
+strategies, even when a parameter does not affect a particular strategy.
+
+First build the binary and run the BTC-only experiment:
+
+```sh
+make
+python3 scripts/robustness.py \
+  --asset BTC=data/downloads/BTCUSDT-1h-2021-01_2025-12.csv \
+  --start 2022-01-01T14:00:00Z --end 2025-12-11T15:00:00Z \
+  --profile interactions --jobs 4 --output-dir reports/btc
+```
+
+For cross-asset comparison, obtain the other hourly histories from the
+existing downloader (network access required; archive availability varies):
+
+```sh
+for SYMBOL in ETHUSDT BNBUSDT SOLUSDT; do
+  python3 scripts/fetch_prices.py --symbol "$SYMBOL" --interval 1h \
+    --from 2021-01 --to 2025-12 --allow-gaps || break
+done
+
+python3 scripts/robustness.py \
+  --asset BTC=data/downloads/BTCUSDT-1h-2021-01_2025-12.csv \
+  --asset ETH=data/downloads/ETHUSDT-1h-2021-01_2025-12.csv \
+  --asset BNB=data/downloads/BNBUSDT-1h-2021-01_2025-12.csv \
+  --asset SOL=data/downloads/SOLUSDT-1h-2021-01_2025-12.csv \
+  --start 2022-01-01T14:00:00Z --end 2025-12-11T15:00:00Z \
+  --jobs 4 --output-dir reports/multi-asset
+```
+
+Inputs must be hourly UTC close series; missing hours are accepted, but
+lookbacks count observations, not calendar days. Every evaluation date
+must be an exact quote in every asset, with at least 7201 preceding-index
+warm-up observations (start index >= 7201 for the longest lookback).
+If a date is missing, choose a common close with sufficient prior data.
+A missing archive or failed simulation aborts the experiment, rather than
+dropping it from the reported sample. Check progress on stderr.
+The parallel processes use bounded workers, and report order is deterministic.
+The underlying simulation still assumes close execution, zero borrowing,
+and a simplified proportional plus fixed fee model.
+
+Each output directory receives three CSV files:
+
+- `detail.csv`: one row per scenario, asset and strategy, with parameter
+  values, dates, fees, returns, drawdown, Calmar, and return differences
+  against same-asset buy-and-hold and full risky-asset controls.
+- `scenarios.csv`: one row per scenario and strategy, aggregating across
+  assets; useful for checking parameter neighborhoods.
+- `overview.csv`: one row per asset/strategy plus an ALL/strategy group
+  (all asset-scenario observations). Includes wins against both controls,
+  lower drawdown, joint wins over buy-and-hold with lower drawdown,
+  median returns and Calmar, worst excess and drawdown, and median costs.
+
+Counts use strict differences beyond 1e-8 percentage points. Undefined
+Calmar/CAGR values remain blank and are excluded from their medians only.
+Other observations are retained. The rows are in experimental order,
+not performance order. Reports replace same-named prior outputs only
+after all simulations succeed; the driver rejects output aliases of
+inputs and the executable.
+
+```sh
+column -t -s ',' reports/btc/overview.csv
+awk -F, 'NR==1 || $1=="baseline"' reports/btc/scenarios.csv | column -t -s ','
+```
+
+Do not interpret the win counts as independent-trial probabilities:
+the scenarios overlap, assets may be correlated, and parameters unrelated
+to a strategy can produce repeated metrics. The ALL group weights every
+asset/scenario observation equally, not by liquidity or market size.
+It is not a portfolio backtest. The asset set and dates are retrospective;
+changing costs, comparing assets, and checking parameter neighborhoods
+give descriptive robustness evidence, not proof of future profitability.
+Reserve separate, previously unexamined dates for future confirmation.
