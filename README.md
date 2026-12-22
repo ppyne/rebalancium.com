@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.3.0 | **License:** BSD-3-Clause |
+**Version:** 0.4.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 Rebalancium is currently an offline research prototype. It does not connect
@@ -179,6 +179,54 @@ Pass capital, fee and cash yield as fixed assumptions for each experiment
 (`--capital`, `--fee-bps`, `--fixed-fee`, `--cash-apy`). Run the same
 grid under multiple scenarios to examine cost sensitivity.
 
+### Walk-forward analysis
+
+Walk-forward analysis repeatedly selects the highest-ranked candidate on
+a rolling training window and evaluates it on the next, unseen test window.
+Validation windows are consecutive and non-overlapping in return intervals.
+Only historical training data determines the winner of each fold.
+
+For an hourly 2025 dataset, use 90 days of training and 30 days of validation:
+
+```sh
+./rebalancium walkforward data/downloads/BTCUSDC-1h-2025-01_2025-12.csv \
+  --train-window 2160 --test-window 720 \
+  --weights 20:80:5 --bands 0,0.1:7.5:0.1,99 \
+  --steps 1,4,12,24,72,168,720 --threads 4 --rank excess \
+  --output walkforward.csv --summary robustness.csv
+```
+
+Window lengths count **return intervals**, not calendar time. Each complete
+fold advances by the test window length; incomplete trailing intervals are
+reported and excluded. An input dataset with 8,760 hourly quotes provides
+8,759 return intervals, resulting in nine complete folds in this example.
+The 99 pp band is a deliberately inactive candidate for the selected weight
+range, so the grid can select buy-and-hold if active strategies are worse
+in training. This is not a permanent guarantee against negative validation
+excess. The grid and cost options are shared with the optimizer;
+`--train-pct` and `--top` are not applicable (one winner per fold).
+
+The main CSV gives the date boundaries, selected parameters and training
+and validation metrics for every fold. The optional summary CSV gives
+the share of validation folds with positive excess, ties and losses,
+mean/median/worst/best excess, mean return, largest within-fold drawdown,
+total simulated turnover event counts and fees, and parameter changes
+and ranges. Excess is relative to each fold's buy-and-hold benchmark at
+the selected starting weight. A tie means absolute excess at most 1e-9
+percentage points. The rank criterion is applied only on the training data.
+
+Each fold starts **a fresh portfolio** with the same initial capital and
+its selected target allocation. The summaries describe independent tests,
+not a continuous investment. Fees for forming positions and switching to
+a different weight between folds are not included. Do not compound these
+results into a live portfolio or interpret the worst within-fold drawdown
+as a continuous maximum drawdown. A carried-forward equity curve and
+switching costs remain future work.
+
+Do not tune the grid repeatedly on these validation results and call it
+out-of-sample; reserve a further untouched period for final evaluation.
+Multiple folds from a single year remain limited evidence.
+
 ### Cost-aware execution filters
 
 Both the ordinary simulator and optimizer accept:
@@ -234,7 +282,7 @@ Backtest performance is not a forecast.
 
 ## Roadmap
 
-1. Walk-forward and multi-period evaluation with downloadable minute/hour histories.
+1. Continuous walk-forward portfolio accounting and multi-market validation.
 2. Trade journals, equity curves, and rolling volatility.
 3. Adaptive rebalancing thresholds based on fees and volatility.
 4. DEX execution and variable lending yield models.

@@ -8,3 +8,6 @@ __pycache__/
 /data/downloads/
 
 /optimization.csv
+
+/walkforward.csv
+/robustness.csv

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 - 2026-12-22
+
+- Rolling chronological walk-forward analysis with disjoint test intervals.
+- Reusable optimizer for training-only candidate selection in each fold.
+- Per-fold CSV and optional aggregate robustness CSV.
+- Validation win rate, mean/median excess, drawdown, costs and parameter stability.
+- Tests for chronological isolation, deterministic worker results and summary accuracy.
+- Independent fold accounting; continuous equity and switching costs remain future work.
+
 ## 0.3.0 - 2026-12-22
 
 - Deterministic multithreaded C++17 grid optimizer for weights, bands and steps.

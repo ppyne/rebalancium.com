@@ -120,7 +120,7 @@ Result simulate(const std::vector<Quote>& q, const Config& c,
     return r;
 }
 void usage() {
-    std::cout<<"Rebalancium 0.3.0\nUsage: rebalancium CSV [options]\n       rebalancium optimize CSV [options]\n"
+    std::cout<<"Rebalancium 0.4.0\nUsage: rebalancium CSV [options]\n       rebalancium optimize CSV [options]\n       rebalancium walkforward CSV [options]\n"
       "  --capital N          Initial portfolio USD (default 1000)\n"
       "  --weight P           Risky asset target percent (50)\n"
       "  --fee-bps N          Variable cost, basis points of notional (10)\n"
@@ -138,7 +138,11 @@ void usage() {
       "  --train-pct P        First P% of intervals for training (70)\n"
       "  --threads N          Worker threads (default: available cores, max 4)\n"
       "  --top N              Number of training-ranked candidates to validate (20)\n"
-      "  --rank METRIC        excess, return, drawdown, or trades (excess)\n";
+      "  --rank METRIC        excess, return, drawdown, or trades (excess)\n"
+      "Walk-forward options (same grid and cost options):\n"
+      "  --train-window N     Number of training return intervals (required)\n"
+      "  --test-window N      Number of validation return intervals (required)\n"
+      "  --summary FILE       Write aggregate validation metrics CSV\n";
 }
 Config parse(int argc,char** argv) {
     Config c; c.path=argv[1];
@@ -171,11 +175,13 @@ Config parse(int argc,char** argv) {
 }
 // The optimizer shares the accounting engine with the ordinary simulator.
 #include "optimizer.hpp"
+#include "walkforward.hpp"
 
 int main(int argc,char** argv) {
     try {
         if(argc==1 || std::string(argv[1])=="--help") { usage(); return argc==1?1:0; }
         if(std::string(argv[1])=="optimize") return optimize(argc,argv);
+        if(std::string(argv[1])=="walkforward") return walkforward(argc,argv);
         Config c=parse(argc,argv);
         auto q=read_csv(c.path);
         std::vector<Result> r;

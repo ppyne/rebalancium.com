@@ -9,6 +9,8 @@ struct GridConfig {
     double train_pct=70;
     std::size_t threads=std::max(1u,std::min(4u,std::thread::hardware_concurrency()));
     std::size_t top=20;
+    std::size_t train_window=0,test_window=0;
+    std::string summary;
     std::string rank="excess";
 };
 std::size_t positive_integer(const std::string& value, std::size_t max) {
@@ -47,9 +49,10 @@ std::vector<double> grid_values(const std::string& value) {
     }),result.end());
     return result;
 }
-GridConfig parse_grid(int argc,char** argv) {
+GridConfig parse_grid(int argc,char** argv,bool rolling=false) {
     GridConfig g;
     g.account.path=argv[2];
+    if(rolling) g.top=1;
     for(int i=3;i<argc;++i) {
         std::string k=argv[i];
         if(++i>=argc) throw std::runtime_error("Missing value for "+k);
@@ -57,9 +60,12 @@ GridConfig parse_grid(int argc,char** argv) {
         if(k=="--weights") g.weights=grid_values(v);
         else if(k=="--bands") g.bands=grid_values(v);
         else if(k=="--steps") g.steps=grid_values(v);
-        else if(k=="--train-pct") g.train_pct=number(v);
+        else if(k=="--train-pct" && !rolling) g.train_pct=number(v);
+        else if(k=="--train-window" && rolling) g.train_window=positive_integer(v,1000000000);
+        else if(k=="--test-window" && rolling) g.test_window=positive_integer(v,1000000000);
+        else if(k=="--summary" && rolling) g.summary=v;
         else if(k=="--threads") g.threads=positive_integer(v,256);
-        else if(k=="--top") g.top=positive_integer(v,100000);
+        else if(k=="--top" && !rolling) g.top=positive_integer(v,100000);
         else if(k=="--rank") g.rank=v;
         else if(k=="--capital") g.account.capital=number(v);
         else if(k=="--fee-bps") g.account.fee=number(v)/10000;
@@ -70,6 +76,8 @@ GridConfig parse_grid(int argc,char** argv) {
         else if(k=="--output") g.account.output=v;
         else throw std::runtime_error("Unknown optimizer option: "+k);
     }
+    if(rolling && (g.train_window==0 || g.test_window==0))
+        throw std::runtime_error("Walk-forward requires --train-window and --test-window");
     auto& c=g.account;
     if(c.capital<=0 || c.fee<0 || c.fee>=1 || c.fixed<0 || c.apy<=-1 ||
        c.min_trade<0 || c.max_cost<0 || g.train_pct<=0 || g.train_pct>=100)
@@ -119,19 +127,13 @@ void parallel_for(std::size_t n,std::size_t threads,Work work) {
     for(auto& t:pool) t.join();
     if(error) std::rethrow_exception(error);
 }
-int optimize(int argc,char** argv) {
-    if(argc==3 && std::string(argv[2])=="--help") { usage(); return 0; }
-    if(argc<3) throw std::runtime_error("Usage: rebalancium optimize CSV [options]");
-    auto g=parse_grid(argc,argv);
-    auto q=read_csv(g.account.path);
-    if(q.size()<3) throw std::runtime_error("Optimizer needs at least three prices");
-    // Disjoint return intervals, with one shared boundary quote.
-    std::size_t split=static_cast<std::size_t>((q.size()-1)*g.train_pct/100);
-    if(split<1 || split>=q.size()-1)
-        throw std::runtime_error("Training and validation each need at least one return interval");
+// Fit on [begin, split], then evaluate the top training-ranked candidates
+// on [split, end], where the indices are inclusive.
+std::vector<Candidate> select_candidates(const std::vector<Quote>& q,
+    const GridConfig& g,std::size_t begin,std::size_t split,std::size_t end) {
     std::vector<double> baseline(g.weights.size());
     for(std::size_t i=0;i<g.weights.size();++i)
-        baseline[i]=simulate(q,g.account,"hold",g.weights[i]/100,false,2,0,split+1).final;
+        baseline[i]=simulate(q,g.account,"hold",g.weights[i]/100,false,2,begin,split+1).final;
     std::vector<Candidate> rows;
     for(std::size_t i=0;i<g.weights.size();++i)
         for(auto b:g.bands)
@@ -141,14 +143,14 @@ int optimize(int argc,char** argv) {
                 r.id=rows.size(); r.weight_index=i; r.train_hold=baseline[i];
                 rows.push_back(r);
             }
-    std::cerr<<"Training: "<<q.front().date<<" to "<<q[split].date
-             <<" | Validation: "<<q[split].date<<" to "<<q.back().date
+    std::cerr<<"Training: "<<q[begin].date<<" to "<<q[split].date
+             <<" | Validation: "<<q[split].date<<" to "<<q[end].date
              <<" | "<<rows.size()<<" candidates | "<<std::min(rows.size(),g.threads)<<" workers\n";
     auto evaluate=[&](Candidate& r,std::size_t begin,std::size_t end) {
         Config c=g.account; c.step=r.step;
         return simulate(q,c,"",r.weight/100,r.band==0,r.band/100,begin,end);
     };
-    parallel_for(rows.size(),g.threads,[&](std::size_t i) { rows[i].train=evaluate(rows[i],0,split+1); });
+    parallel_for(rows.size(),g.threads,[&](std::size_t i) { rows[i].train=evaluate(rows[i],begin,split+1); });
     auto score=[&](const Candidate& r) {
         if(g.rank=="return") return r.train.final;
         if(g.rank=="drawdown") return -r.train.drawdown;
@@ -166,21 +168,40 @@ int optimize(int argc,char** argv) {
     // Validation results cannot influence selection or ordering.
     parallel_for(rows.size(),g.threads,[&](std::size_t i) {
         auto& r=rows[i];
-        r.validation=evaluate(r,split,q.size());
-        r.validation_hold=simulate(q,g.account,"hold",r.weight/100,false,2,split,q.size()).final;
+        r.validation=evaluate(r,split,end+1);
+        r.validation_hold=simulate(q,g.account,"hold",r.weight/100,false,2,split,end+1).final;
     });
+    return rows;
+}
+void print_metrics(std::ostream& out,const Result& x,double hold,double capital) {
+    out<<','<<100*(x.final/capital-1)<<','<<100*(x.final-hold)/capital
+       <<','<<100*x.drawdown<<','<<x.trades<<','<<x.fees;
+}
+constexpr const char* metrics_header=
+    "train_return_pct,train_excess_pp,train_drawdown_pct,train_trades,train_fees_usd,"
+    "validation_return_pct,validation_excess_pp,validation_drawdown_pct,validation_trades,validation_fees_usd";
+void print_candidate(std::ostream& out,const Candidate& r,double capital) {
+    out<<r.weight<<','<<r.band<<','<<r.step;
+    print_metrics(out,r.train,r.train_hold,capital);
+    print_metrics(out,r.validation,r.validation_hold,capital);
+}
+int optimize(int argc,char** argv) {
+    if(argc==3 && std::string(argv[2])=="--help") { usage(); return 0; }
+    if(argc<3) throw std::runtime_error("Usage: rebalancium optimize CSV [options]");
+    auto g=parse_grid(argc,argv);
+    auto q=read_csv(g.account.path);
+    if(q.size()<3) throw std::runtime_error("Optimizer needs at least three prices");
+    // Disjoint return intervals, with one shared boundary quote.
+    std::size_t split=static_cast<std::size_t>((q.size()-1)*g.train_pct/100);
+    if(split<1 || split>=q.size()-1)
+        throw std::runtime_error("Training and validation each need at least one return interval");
+    auto rows=select_candidates(q,g,0,split,q.size()-1);
     auto output=[&](std::ostream& out) {
-        out<<"rank,weight_pct,band_pp,step,train_return_pct,train_excess_pp,train_drawdown_pct,train_trades,train_fees_usd,"
-            "validation_return_pct,validation_excess_pp,validation_drawdown_pct,validation_trades,validation_fees_usd\n";
+        out<<"rank,weight_pct,band_pp,step,"<<metrics_header<<'\n';
         out<<std::fixed<<std::setprecision(6);
         for(std::size_t i=0;i<rows.size();++i) {
-            const auto& r=rows[i];
-            out<<i+1<<','<<r.weight<<','<<r.band<<','<<r.step;
-            auto metrics=[&](const Result& x,double hold) {
-                out<<','<<100*(x.final/g.account.capital-1)<<','<<100*(x.final-hold)/g.account.capital
-                   <<','<<100*x.drawdown<<','<<x.trades<<','<<x.fees;
-            };
-            metrics(r.train,r.train_hold); metrics(r.validation,r.validation_hold);
+            out<<i+1<<',';
+            print_candidate(out,rows[i],g.account.capital);
             out<<'\n';
         }
     };
