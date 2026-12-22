@@ -23,13 +23,17 @@ void write_report(const std::string& path,Writer writer) {
     if(!out) throw std::runtime_error("Output write failed: "+path);
 }
 
+#include "continuous.hpp"
+
 int walkforward(int argc,char** argv) {
     if(argc==3 && std::string(argv[2])=="--help") { usage(); return 0; }
     if(argc<3) throw std::runtime_error("Usage: rebalancium walkforward CSV [options]");
     auto g=parse_grid(argc,argv,true);
-    if(same_file(g.account.path,g.account.output) ||
-       same_file(g.account.path,g.summary) || same_file(g.account.output,g.summary))
-        throw std::runtime_error("Input, output and summary must be distinct files");
+    std::vector<std::string> paths{g.account.path,g.account.output,g.summary,g.continuous,g.equity,g.journal};
+    for(std::size_t i=0;i<paths.size();++i)
+        for(std::size_t j=i+1;j<paths.size();++j)
+            if(same_file(paths[i],paths[j]))
+                throw std::runtime_error("Input and report files must be distinct");
     auto q=read_csv(g.account.path);
     auto intervals=q.size()-1;
     if(g.train_window>=intervals || g.test_window>intervals-g.train_window)
@@ -101,6 +105,8 @@ int walkforward(int argc,char** argv) {
              <<"Validation summary: "<<wins<<"/"<<count<<" positive excess ("<<100.*wins/count
              <<"%), "<<ties<<" ties | mean excess "<<sum/count<<" pp | median "<<median
              <<" pp | worst fold drawdown "<<drawdown<<"%\n"
-             <<"Independent test portfolios; no compounded equity curve or switching costs.\n";
+             <<"Fold summary describes independent test portfolios.\n";
+    if(!g.continuous.empty() || !g.equity.empty() || !g.journal.empty())
+        continuous_analysis(q,g,folds);
     return 0;
 }

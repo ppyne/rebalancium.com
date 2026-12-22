@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.4.0 | **License:** BSD-3-Clause |
+**Version:** 0.5.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 Rebalancium is currently an offline research prototype. It does not connect
@@ -220,12 +220,80 @@ its selected target allocation. The summaries describe independent tests,
 not a continuous investment. Fees for forming positions and switching to
 a different weight between folds are not included. Do not compound these
 results into a live portfolio or interpret the worst within-fold drawdown
-as a continuous maximum drawdown. A carried-forward equity curve and
-switching costs remain future work.
+as a continuous maximum drawdown. For continuous equity accounting and switching costs, use the additional reports below.
 
 Do not tune the grid repeatedly on these validation results and call it
 out-of-sample; reserve a further untouched period for final evaluation.
 Multiple folds from a single year remain limited evidence.
+
+### Continuous walk-forward portfolio
+
+Add one or more continuous report options to any walk-forward run:
+
+```sh
+./rebalancium walkforward data/downloads/BTCUSDC-1h-2025-01_2025-12.csv \
+  --train-window 2160 --test-window 720 \
+  --weights 20:80:5 --bands 0,0.1:7.5:0.1,99 \
+  --steps 1,4,12,24,72,168,720 --threads 4 --rank excess \
+  --output walkforward.csv --summary robustness.csv \
+  --continuous continuous.csv --equity equity.csv --trades trades.csv
+```
+
+The independent fold report remains unchanged. Continuous accounting starts
+at the first validation quote and ends at the last complete validation quote;
+no capital is invested during the initial training period. Each winner is
+selected from its preceding training window only. Its parameters are replayed
+during the corresponding validation window, with no reset of capital,
+risky units or accrued cash. The target selection still uses the configured
+research capital per training candidate, rather than actual drifting NAV.
+
+The continuous report compares five strategies:
+
+- `walkforward`: selected allocation, band and checking interval.
+- `allocation_only`: same schedule of selected target weights, but no
+  within-window rebalancing. This isolates the incremental effect of the
+  active rebalancing rules from target allocation changes.
+- `buy_hold`: first selected allocation held throughout the test.
+- `cash`: 100% cash, with the configured effective annual yield.
+- `risky_asset`: 100% volatile asset.
+
+Each begins at the same capital. Initial positions are assumed already
+established at the first validation quote, without entry fees.
+No liquidation fee is assessed at the last quote; final NAV is marked
+to market. All trades, including target weight changes, pay the configured
+fixed and proportional costs and honor the optional execution filters.
+
+At a shared fold boundary, price movement and cash accrual occur first.
+The old checking schedule is superseded by the newly selected strategy.
+If its target weight changes, an immediate attempted rebalance to the new
+target is made by both dynamic portfolios. A rejected trade leaves holdings
+unchanged. If only band or frequency changes, no boundary trade is made;
+the checking clock starts anew at the boundary. The last quote of the
+final complete fold is eligible for a scheduled trade. The model executes
+at observed closes, without latency or price impact, an optimistic assumption.
+
+### Continuous report fields
+
+- `continuous.csv`: cumulative return, elapsed-time CAGR, sampled global
+  drawdown, annualized zero-risk-free Sharpe, executed trades, executed
+  allocation changes, total notional and fees, final risky quantity and cash.
+- `equity.csv`: one record per quote, with active target parameters,
+  risky units and cash; marked-to-market equity of every strategy.
+- `trades.csv`: chronological journal of successful active and allocation-only
+  trades, including reason, side, quantity via notional/price, fees,
+  post-trade holdings and NAV before/after. Rejected orders are not journaled.
+
+Sharpe is mean arithmetic interval return divided by sample standard
+deviation, scaled by the square root of intervals per 365.25-day year.
+It is blank for irregularly spaced data, fewer than two returns, or
+numerically negligible variance. CAGR is annualized over actual elapsed
+seconds and can be misleading on short samples; non-finite CAGR is blank.
+Cash yield uses the actual time between quotes. Drawdowns are measured at
+the provided post-trade observations, not intraperiod highs and lows.
+
+Generated reports are excluded from Git using the example filenames.
+The model is research-only: quotes, fee assumptions and stablecoin parity
+are approximations, not live execution.
 
 ### Cost-aware execution filters
 
@@ -282,7 +350,7 @@ Backtest performance is not a forecast.
 
 ## Roadmap
 
-1. Continuous walk-forward portfolio accounting and multi-market validation.
+1. Multi-market validation and execution latency/slippage models.
 2. Trade journals, equity curves, and rolling volatility.
 3. Adaptive rebalancing thresholds based on fees and volatility.
 4. DEX execution and variable lending yield models.

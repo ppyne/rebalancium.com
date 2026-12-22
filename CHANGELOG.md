@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 - 2026-12-22
+
+- Continuous walk-forward portfolio accounting with carried holdings and cash accrual.
+- Shared fee-adjusted execution logic and charged allocation changes.
+- Allocation-only, buy-and-hold, cash and risky-asset benchmarks.
+- Equity curve, transaction journal, CAGR, sampled global drawdown and Sharpe reports.
+- Deterministic reconciliation and boundary tests.
+
 ## 0.4.0 - 2026-12-22
 
 - Rolling chronological walk-forward analysis with disjoint test intervals.

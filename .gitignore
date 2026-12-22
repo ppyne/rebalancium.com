@@ -11,3 +11,7 @@ __pycache__/
 
 /walkforward.csv
 /robustness.csv
+
+/continuous.csv
+/equity.csv
+/trades.csv

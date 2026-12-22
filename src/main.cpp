@@ -79,6 +79,27 @@ std::vector<Quote> read_csv(const std::string& path) {
 std::string threshold_name(double t) {
     std::ostringstream s; s<<"band_"<<std::setprecision(8)<<100*t<<"pp"; return s.str();
 }
+struct Trade {
+    double amount=0,fee=0;
+    bool sell=false;
+};
+Trade rebalance_trade(double& risky,double& cash,double w,const Config& c) {
+    double value=risky+cash, deviation=risky-w*value;
+    if(std::abs(deviation)<=1e-12*value || value<=c.fixed) return {};
+    bool sell=deviation>0;
+    // Target risky asset = w * final NAV, after paying fees from cash.
+    double amount=sell ? (deviation+w*c.fixed)/(1-w*c.fee)
+                       : (-deviation-w*c.fixed)/(1+w*c.fee);
+    if(amount<=0 || amount<c.min_trade) return {};
+    double fee=amount*c.fee+c.fixed;
+    double new_risky=risky+(sell?-amount:amount);
+    double new_cash=cash+(sell?amount:-amount)-fee;
+    // Never borrow, and skip trades that cannot improve the target deviation.
+    if(new_risky<0 || new_cash<0 || fee>=value || fee/amount>c.max_cost ||
+       std::abs(new_risky/(new_risky+new_cash)-w)>=std::abs(deviation/value)) return {};
+    risky=new_risky; cash=new_cash;
+    return {amount,fee,sell};
+}
 Result simulate(const std::vector<Quote>& q, const Config& c,
                 std::string name, double w, bool periodic, double band,
                 std::size_t begin=0, std::size_t end=0) {
@@ -93,23 +114,9 @@ Result simulate(const std::vector<Quote>& q, const Config& c,
         if(!std::isfinite(value) || value<=0) throw std::runtime_error("Portfolio overflow or underflow");
         if(w>0 && w<1 && (i-begin)%c.step==0 &&
            (periodic || std::abs(risky/value-w)+1e-12>=band)) {
-            double deviation=risky-w*value;
-            // Target risky asset = w * final NAV, after paying fees from cash.
-            if(std::abs(deviation)>1e-12*value && cash+risky>c.fixed) {
-                bool sell=deviation>0;
-                double amount=sell ? (deviation+w*c.fixed)/(1-w*c.fee)
-                                   : (-deviation-w*c.fixed)/(1+w*c.fee);
-                if(amount>0 && amount>=c.min_trade) {
-                    double fee=amount*c.fee+c.fixed;
-                    double new_risky=risky+(sell?-amount:amount);
-                    double new_cash=cash+(sell?amount:-amount)-fee;
-                    // Skip impossible or counterproductive transactions (never borrow).
-                    if(new_risky>=0 && new_cash>=0 && fee<value && fee/amount<=c.max_cost &&
-                        std::abs(new_risky/(new_risky+new_cash)-w) < std::abs(deviation/value)) {
-                        risky=new_risky; cash=new_cash;
-                        ++r.trades; r.turnover+=amount; r.fees+=fee;
-                    }
-                }
+            auto trade=rebalance_trade(risky,cash,w,c);
+            if(trade.amount>0) {
+                ++r.trades; r.turnover+=trade.amount; r.fees+=trade.fee;
             }
         }
         value=risky+cash;
@@ -120,7 +127,7 @@ Result simulate(const std::vector<Quote>& q, const Config& c,
     return r;
 }
 void usage() {
-    std::cout<<"Rebalancium 0.4.0\nUsage: rebalancium CSV [options]\n       rebalancium optimize CSV [options]\n       rebalancium walkforward CSV [options]\n"
+    std::cout<<"Rebalancium 0.5.0\nUsage: rebalancium CSV [options]\n       rebalancium optimize CSV [options]\n       rebalancium walkforward CSV [options]\n"
       "  --capital N          Initial portfolio USD (default 1000)\n"
       "  --weight P           Risky asset target percent (50)\n"
       "  --fee-bps N          Variable cost, basis points of notional (10)\n"
@@ -142,7 +149,10 @@ void usage() {
       "Walk-forward options (same grid and cost options):\n"
       "  --train-window N     Number of training return intervals (required)\n"
       "  --test-window N      Number of validation return intervals (required)\n"
-      "  --summary FILE       Write aggregate validation metrics CSV\n";
+      "  --summary FILE       Write aggregate validation metrics CSV\n"
+      "  --continuous FILE    Write continuous portfolio metrics CSV\n"
+      "  --equity FILE        Write continuous equity curve CSV\n"
+      "  --trades FILE        Write continuous transaction journal CSV\n";
 }
 Config parse(int argc,char** argv) {
     Config c; c.path=argv[1];

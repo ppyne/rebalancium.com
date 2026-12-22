@@ -10,7 +10,7 @@ struct GridConfig {
     std::size_t threads=std::max(1u,std::min(4u,std::thread::hardware_concurrency()));
     std::size_t top=20;
     std::size_t train_window=0,test_window=0;
-    std::string summary;
+    std::string summary,continuous,equity,journal;
     std::string rank="excess";
 };
 std::size_t positive_integer(const std::string& value, std::size_t max) {
@@ -64,6 +64,9 @@ GridConfig parse_grid(int argc,char** argv,bool rolling=false) {
         else if(k=="--train-window" && rolling) g.train_window=positive_integer(v,1000000000);
         else if(k=="--test-window" && rolling) g.test_window=positive_integer(v,1000000000);
         else if(k=="--summary" && rolling) g.summary=v;
+        else if(k=="--continuous" && rolling) g.continuous=v;
+        else if(k=="--equity" && rolling) g.equity=v;
+        else if(k=="--trades" && rolling) g.journal=v;
         else if(k=="--threads") g.threads=positive_integer(v,256);
         else if(k=="--top" && !rolling) g.top=positive_integer(v,100000);
         else if(k=="--rank") g.rank=v;
