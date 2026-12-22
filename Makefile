@@ -6,6 +6,7 @@ rebalancium: src/main.cpp
 
 test: rebalancium
 	python3 tests/test.py
+	python3 -m unittest discover -s tests -p test_fetch.py
 
 clean:
 	rm -f rebalancium

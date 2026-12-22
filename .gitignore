@@ -3,3 +3,6 @@
 *.o
 *.a
 __pycache__/
+
+/.cache/
+/data/downloads/

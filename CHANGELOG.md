@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 - 2026-12-22
+
+- Public spot-market archive downloader with no API credentials.
+- SHA-256 verification, incremental monthly cache, and atomic CSV output.
+- Minute, hourly and daily candles, including the 2025 timestamp transition.
+- Strict gap and duplicate detection with explicit opt-in for missing quotes.
+- Offline downloader regression tests and English usage documentation.
+- Downloaded data and caches excluded from version control.
+
 ## 0.1.0 - 2026-12-22
 
 Initial offline portfolio backtesting prototype, adapted from Rebalance Lab.

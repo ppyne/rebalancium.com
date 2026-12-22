@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.1.0 | **License:** BSD-3-Clause |
+**Version:** 0.2.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 Rebalancium is currently an offline research prototype. It does not connect
@@ -11,7 +11,7 @@ to wallets, place orders, or execute blockchain transactions.
 
 ## Build and test
 
-Requires a C++17 compiler and Make. Python 3 is required only for the test suite.
+Requires a C++17 compiler and Make. Python 3 is required for the test suite and the optional market data downloader. No third-party Python packages are needed.
 
 ```sh
 git clone https://github.com/ppyne/rebalancium.com.git
@@ -65,6 +65,52 @@ The included example uses 13 monthly BTC/USD closing prices from December
 Source: [StatMuse Money](https://www.statmuse.com/money/ask/bitcoin-price-chart-by-month-dec-2024-to-dec-2025).
 Dates label closing days; no intraday timestamp is inferred from this data.
 
+## Download historical market data
+
+The optional downloader retrieves monthly spot-market candle archives from
+[Binance Public Data](https://github.com/binance/binance-public-data).
+It requires neither an account nor an API key.
+
+```sh
+python3 scripts/fetch_prices.py --symbol BTCUSDC --interval 1h --from 2025-01 --to 2025-12
+./rebalancium data/downloads/BTCUSDC-1h-2025-01_2025-12.csv
+```
+
+For minute-level data, use `--interval 1m`. Supported intervals are
+1m, 5m, 15m, 1h, 4h and 1d. The month range is inclusive; only published
+monthly archives are available. For example, five years of hourly BTC/USDT
+quotes can be requested with:
+
+```sh
+python3 scripts/fetch_prices.py --symbol BTCUSDT --interval 1h --from 2021-01 --to 2025-12
+```
+
+- Each ZIP archive is verified against the provider's SHA-256 checksum.
+- Cached archives are reused only when their checksums match. Request an
+  explicit re-download with `--refresh`; this can pick up provider corrections.
+- Downloads and completed CSV outputs are written atomically. An unsuccessful
+  conversion leaves a previous output file unchanged.
+- Missing candles, duplicates, invalid dates and non-positive prices are
+  rejected by default. `--allow-gaps` permits missing candles only; no
+  synthetic quotes are inserted. Unavailable monthly archives still fail.
+- Closing prices are timestamped at the end of their candle, not its opening,
+  to avoid making the closing price available before it is known.
+- Historical millisecond and microsecond timestamps are both accepted.
+
+The downloader reads only public market data, not account or wallet data.
+BTCUSDC prices are quoted in USDC; BTCUSDT prices are quoted in USDT.
+The simulator uses dollar-labelled fields and assumes the quote asset is
+a stable unit of account. USDT and USDC are not interchangeable with actual
+USD, and the model does not simulate their depegs. Choose the pair and
+historical range explicitly; no symbol substitution is performed.
+Spot exchange prices are a research proxy, not historical DEX execution prices.
+
+The cache (`.cache/binance/`) and generated CSVs (`data/downloads/`)
+are excluded from Git. Verify data provider terms before redistribution.
+The repository's software license does not grant rights to third-party data.
+
+Run `python3 scripts/fetch_prices.py --help` for all options.
+
 ## Strategies
 
 - `cash`: 100% cash, with optional yield.
@@ -114,7 +160,7 @@ Backtest performance is not a forecast.
 
 ## Roadmap
 
-1. Minute/hour histories, multi-period and out-of-sample evaluation.
+1. Multi-period and out-of-sample evaluation with downloadable minute/hour histories.
 2. Trade journals, equity curves, and rolling volatility.
 3. Adaptive rebalancing thresholds based on fees and volatility.
 4. DEX execution and variable lending yield models.
