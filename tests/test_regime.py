@@ -85,6 +85,46 @@ class RegimeTests(unittest.TestCase):
             if dd:
                 self.assertAlmostEqual(float(stats["calmar"]),float(stats["cagr_pct"])/dd,places=7)
 
+    def test_realized_risk_metrics(self):
+        prices = [100, 100, 100, 100, 80, 70, 100, 90, 95]
+        self.prices(prices)
+        summary = {r["strategy"]: r for r in csv.DictReader(
+            run(self.data, *self.args).splitlines())}
+        risky = summary["risky_asset"]
+        returns = [b/a-1 for a,b in zip(prices[3:], prices[4:])]
+        logs = [math.log1p(x) for x in returns]
+        mean = sum(logs)/len(logs)
+        expected = 100*math.sqrt(sum((x-mean)**2 for x in logs)*365.25/len(logs))
+        self.assertAlmostEqual(float(risky["realized_vol_pct"]),expected,places=8)
+        sortino = (sum(returns)*365.25/len(returns) /
+                   math.sqrt(sum(min(x,0)**2 for x in returns)*365.25/len(returns)))
+        self.assertAlmostEqual(float(risky["sortino_rf0"]),sortino,places=8)
+        self.assertEqual(float(risky["max_underwater_days"]),3)
+        self.assertEqual(float(risky["max_drawdown_recovery_days"]),1)
+        self.assertEqual(float(risky["mean_risky_weight_pct"]),100)
+        hold = summary["buy_hold"]
+        expected_weight = sum(5.5*p/(450+5.5*p) for p in prices[3:-1])/len(returns)
+        self.assertAlmostEqual(float(hold["mean_risky_weight_pct"]),100*expected_weight,places=8)
+        cash = summary["cash"]
+        self.assertEqual(float(cash["realized_vol_pct"]),0)
+        self.assertEqual(float(cash["max_underwater_days"]),0)
+        self.assertEqual(cash["sortino_rf0"],"")
+        self.assertEqual(cash["max_drawdown_recovery_days"],"")
+        self.prices(prices[:6])
+        risky = list(csv.DictReader(run(self.data,*self.args).splitlines()))[-1]
+        self.assertEqual(risky["max_drawdown_recovery_days"],"")
+        self.assertEqual(float(risky["max_underwater_days"]),2)
+
+    def test_risk_duration_with_missing_close(self):
+        self.data.write_text("timestamp,price\n2025-01-01,100\n2025-01-02,100\n"
+                             "2025-01-03,100\n2025-01-04,100\n2025-01-06,70\n"
+                             "2025-01-09,100\n")
+        risky = list(csv.DictReader(run(self.data,*self.args).splitlines()))[-1]
+        self.assertEqual(float(risky["max_underwater_days"]),5)
+        self.assertEqual(float(risky["max_drawdown_recovery_days"]),3)
+        self.assertEqual(risky["sharpe_rf0"],"")
+        self.assertGreater(float(risky["realized_vol_pct"]),0)
+
     def test_filters_and_full_exposure(self):
         self.prices([100, 110, 120, 130, 50, 55, 60])
         result = run(self.data, *self.args, "--min-trade", "10000")

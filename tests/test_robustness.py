@@ -24,6 +24,25 @@ class RobustnessTests(unittest.TestCase):
             self.assertLessEqual(count, 2)
             self.assertGreater(s.params.risk_on, s.params.risk_off)
 
+    def test_volatility_plan_and_joint_counts(self):
+        plan = r.scenarios("volatility")
+        self.assertEqual(len(plan),81)
+        self.assertEqual(len({s.params for s in plan}),81)
+        self.assertEqual(r.scenarios("baseline"),plan[:1])
+        self.assertEqual({s.params.capital_scale for s in plan},{.1,1,10,100})
+        self.assertEqual({s.params.cash_apy_offset_pp for s in plan},{0,2,4})
+        rows = [dict(strategy="sma",scenario=s,asset=a,excess_hold_pp=h,
+                     excess_risky_pp=1,excess_cash_pp=c,drawdown_vs_hold_pp=-1)
+                for s,a,h,c in [("one","X",1,1),("one","Y",1,-1),
+                                ("two","X",1,1),("two","Y",-1,1),
+                                ("three","X",1,1),("three","Y",1,1)]]
+        report = r.joint_summary(rows)[0]
+        self.assertEqual(report["all_beat_hold"],2)
+        self.assertEqual(report["all_beat_hold_and_lower_drawdown"],2)
+        self.assertEqual(report["all_beat_hold_and_cash_and_lower_drawdown"],1)
+        with self.assertRaises(RuntimeError):
+            r.joint_summary(rows[:-1])
+
     def test_summary_counts_and_missing_calmar(self):
         rows = [dict(excess_hold_pp=x, excess_risky_pp=x-1, drawdown_vs_hold_pp=d,
                      return_pct=x, cagr_pct=x, calmar=c, max_drawdown_pct=10+d,
@@ -71,7 +90,7 @@ class RobustnessTests(unittest.TestCase):
             for workers in (1, 4):
                 subprocess.run([*args, "--jobs", str(workers), "--output-dir", str(root/str(workers))],
                                check=True, capture_output=True)
-            for name in ("detail.csv", "scenarios.csv", "overview.csv"):
+            for name in ("detail.csv", "scenarios.csv", "overview.csv", "joint.csv"):
                 self.assertEqual((root/"1"/name).read_bytes(), (root/"4"/name).read_bytes())
             with (root/"1"/"detail.csv").open() as f:
                 rows = list(csv.DictReader(f))
@@ -81,6 +100,19 @@ class RobustnessTests(unittest.TestCase):
             self.assertEqual(len(overview), 3*9)
             combo = next(x for x in overview if x["asset"] == "ALL" and x["strategy"] == "trend_combo")
             self.assertEqual(combo["observations"], "48")
+            # Exercise new profile and varying capital/yield on the real binary.
+            vol_args = args[:-2] + ["--profile","volatility"]
+            subprocess.run([*vol_args,"--jobs","4","--output-dir",str(root/"vol")],
+                           check=True,capture_output=True)
+            with (root/"vol"/"detail.csv").open() as f:
+                vol = list(csv.DictReader(f))
+            self.assertEqual(len(vol),81*2*9)
+            self.assertEqual({float(x["capital_usd"]) for x in vol},{100,1000,10000,100000})
+            self.assertEqual({float(x["cash_apy_pct"]) for x in vol},{0,2,4})
+            with (root/"vol"/"overview.csv").open() as f:
+                vol_overview = list(csv.DictReader(f))
+            self.assertTrue(all(x["capital_usd"]=="mixed" and x["cash_apy_pct"]=="mixed"
+                                for x in vol_overview))
             # Failed run does not publish new reports.
             result = subprocess.run([*args, "--end", stamp(7250), "--output-dir", str(root/"failed")],
                                     capture_output=True)

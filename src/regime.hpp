@@ -1,4 +1,5 @@
 #pragma once
+#include "risk_metrics.hpp"
 
 // Fixed, causal rules: indicators use the preceding close, execution uses
 // the current close. No parameter fitting or future data is required.
@@ -91,6 +92,9 @@ int regime(int argc,char** argv) {
         accounts.emplace_back(name,c.capital,c.weight);
     accounts.emplace_back("cash",c.capital,0);
     accounts.emplace_back("risky_asset",c.capital,1);
+    std::vector<RiskMetrics> risk;
+    for(const auto& a:accounts)
+        risk.emplace_back(q[start].seconds,a.nav(),a.risky/a.nav());
     constexpr std::size_t adaptive=5;
     std::vector<double> target(adaptive,c.weight),applied(adaptive,c.weight);
     auto equity=report_stream(g.equity),journal=report_stream(g.journal);
@@ -160,7 +164,11 @@ int regime(int argc,char** argv) {
             if(std::abs(fixed.risky/fixed.nav()-c.weight)+1e-12>=g.band)
                 execute(adaptive,i,c.weight,false);
         }
-        for(auto& a:accounts) a.sample();
+        for(std::size_t j=0;j<accounts.size();++j) {
+            auto& a=accounts[j];
+            a.sample();
+            risk[j].observe(q[i].seconds,a.nav(),a.risky/a.nav());
+        }
         record(i,check,sma,e,mom,vol);
     }
     for(auto* out:{&equity,&journal})
@@ -168,9 +176,11 @@ int regime(int argc,char** argv) {
     double years=(q[last].seconds-q[start].seconds)/seconds_per_year;
     auto summary=[&](std::ostream& out){
         out<<"strategy,start,end,initial_usd,final_usd,return_pct,cagr_pct,max_drawdown_pct,calmar,sharpe_rf0,"
-             "trades,allocation_changes,turnover_usd,fees_usd,final_risky_units,final_cash\n"
+             "trades,allocation_changes,turnover_usd,fees_usd,final_risky_units,final_cash,"
+             "realized_vol_pct,sortino_rf0,max_underwater_days,max_drawdown_recovery_days,mean_risky_weight_pct\n"
            <<std::fixed<<std::setprecision(10);
-        for(const auto& a:accounts) {
+        for(std::size_t j=0;j<accounts.size();++j) {
+            const auto& a=accounts[j];
             double cagr=std::expm1(std::log(a.nav()/c.capital)/years)*100;
             out<<a.name<<','<<q[start].date<<','<<q[last].date<<','<<c.capital<<','<<a.nav()
                <<','<<100*(a.nav()/c.capital-1)<<',';
@@ -182,7 +192,9 @@ int regime(int argc,char** argv) {
             if(regular && a.n>1 && a.m2/(a.n-1)>1e-28)
                 out<<a.mean/std::sqrt(a.m2/(a.n-1))*std::sqrt(seconds_per_year/interval);
             out<<','<<a.trades<<','<<a.switches<<','<<a.turnover<<','<<a.fees
-               <<','<<a.risky/q[last].price<<','<<a.cash<<'\n';
+               <<','<<a.risky/q[last].price<<','<<a.cash;
+            risk[j].print(out);
+            out<<'\n';
         }
     };
     summary(std::cout);

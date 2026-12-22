@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.7.0 | **License:** BSD-3-Clause |
+**Version:** 0.8.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 Rebalancium is currently an offline research prototype. It does not connect
@@ -469,8 +469,8 @@ Cartesian product or an independent out-of-sample study.
 The initial mixed weight (55%), volatility window (30 days), target
 volatility input (30%) and band (5 pp) remain fixed. Default capital is
 1000 USD, fixed fee 0.10 USD, cash APY zero. The last three account settings
-can be changed for the entire experiment. Volatility and band sensitivity
-are deliberately deferred; the driver evaluates all nine existing regime
+can be changed for the entire experiment. In the axes/interactions profiles only, volatility and band sensitivity
+remain fixed; the driver evaluates all nine existing regime
 strategies, even when a parameter does not affect a particular strategy.
 
 First build the binary and run the BTC-only experiment:
@@ -512,7 +512,7 @@ The parallel processes use bounded workers, and report order is deterministic.
 The underlying simulation still assumes close execution, zero borrowing,
 and a simplified proportional plus fixed fee model.
 
-Each output directory receives three CSV files:
+Each output directory receives four CSV files:
 
 - `detail.csv`: one row per scenario, asset and strategy, with parameter
   values, dates, fees, returns, drawdown, Calmar, and return differences
@@ -523,9 +523,11 @@ Each output directory receives three CSV files:
   (all asset-scenario observations). Includes wins against both controls,
   lower drawdown, joint wins over buy-and-hold with lower drawdown,
   median returns and Calmar, worst excess and drawdown, and median costs.
+- `joint.csv`: counts complete scenarios beating the same controls on every
+  asset simultaneously, including the cash control and joint drawdown criteria.
 
 Counts use strict differences beyond 1e-8 percentage points. Undefined
-Calmar/CAGR values remain blank and are excluded from their medians only.
+Calmar/CAGR/Sortino/recovery values remain blank and are excluded from their medians only.
 Other observations are retained. The rows are in experimental order,
 not performance order. Reports replace same-named prior outputs only
 after all simulations succeed; the driver rejects output aliases of
@@ -544,3 +546,100 @@ It is not a portfolio backtest. The asset set and dates are retrospective;
 changing costs, comparing assets, and checking parameter neighborhoods
 give descriptive robustness evidence, not proof of future profitability.
 Reserve separate, previously unexamined dates for future confirmation.
+
+
+## Volatility management and risk diagnostics
+
+The 0.8.0 regime report appends five sampled portfolio measurements without
+changing the trading rules or existing summary fields:
+
+- `realized_vol_pct`: annualized centered log-return volatility.
+  For consecutive sampled NAVs, let r be the log return, dt elapsed seconds,
+  T total elapsed seconds and mu = sum(r)/T. The estimate is
+  sqrt(sum((r - mu*dt)^2) * seconds-per-year / T), expressed as percent.
+  This is a population-style realized variation estimate, not the uncentered
+  RMS asset-volatility signal used by the strategy.
+- `sortino_rf0`: annualized arithmetic sum of interval returns divided by
+  annualized RMS downside returns, using a zero minimum acceptable return:
+  (sum(R) * seconds-per-year/T) /
+  sqrt(sum(min(R,0)^2) * seconds-per-year/T).
+  Blank when downside variation is effectively zero. This uses all
+  intervals in the denominator, not only negative returns.
+- `max_underwater_days`: longest elapsed time from a sampled high-water
+  mark until the next sample regains it, or until evaluation ends if
+  still underwater. Equal highs reset the peak timestamp.
+- `max_drawdown_recovery_days`: elapsed days from the trough of the deepest
+  sampled drawdown (first occurrence in case of a tie) to the next sample
+  regaining its preceding peak. Blank if no drawdown or not yet recovered.
+- `mean_risky_weight_pct`: time-weighted actual risky exposure using the
+  previous sampled post-trade risky weight over each following interval.
+
+These measurements include transaction fees and existing cash accrual.
+They use actual elapsed seconds and do not synthesize missing prices.
+Risk estimates and underwater durations are limited by observed closes;
+gaps and intrabar losses are not observable. The older Sharpe calculation
+still remains blank on irregularly spaced time series. Neither realized
+volatility nor the target input is a guaranteed future risk limit.
+
+### Volatility profile
+
+`--profile volatility` runs 81 scenarios per asset, including the baseline,
+one-axis variations, and three local pair grids (volatility window × target,
+target × band, capital scale × check interval). It retains default
+directional parameters and the 10 bps fee assumption.
+
+| Axis | Tested values |
+|---|---|
+| Volatility window (observation days) | 7, 14, 30, 60, 90 |
+| Target annual volatility (%) | 10, 15, 20, 25, 30, 40, 50, 60 |
+| Band (percentage points) | 1, 2, 5, 10 |
+| Check interval (observations) | 4, 12, 24, 72 |
+| Capital multiplier | 0.1, 1, 10, 100 |
+| Cash APY offset (percentage points) | 0, 2, 4 |
+
+For the default base capital of 1000 USD, this evaluates 100, 1000, 10000
+and 100000 USD. Cash APY offsets are added to the base `--cash-apy`
+(default zero). The same constant assumed APY applies to all cash holdings,
+including the 100% cash benchmark. These are modeling assumptions, not
+promised yields. Changing the capital also changes the relative fixed fee.
+The band controls both the volatility rule's target change threshold and
+the fixed-band control. The new profile does not vary directional weights,
+lookbacks or fees simultaneously with these axes.
+
+```sh
+python3 scripts/robustness.py \
+  --asset BTC=data/downloads/BTCUSDT-1h-2021-01_2025-12.csv \
+  --asset ETH=data/downloads/ETHUSDT-1h-2021-01_2025-12.csv \
+  --asset BNB=data/downloads/BNBUSDT-1h-2021-01_2025-12.csv \
+  --asset SOL=data/downloads/SOLUSDT-1h-2021-01_2025-12.csv \
+  --start 2022-01-01T14:00:00Z --end 2025-12-11T15:00:00Z \
+  --profile volatility --jobs 4 --output-dir reports/volatility
+
+column -t -s ',' reports/volatility/joint.csv
+awk -F, 'NR==1 || $1=="ALL"' reports/volatility/overview.csv | column -t -s ','
+```
+
+The joint report counts each complete scenario once for a strategy. For
+example, `all_beat_hold_and_cash_and_lower_drawdown` requires strictly
+higher returns than both the mixed hold and cash benchmark and strictly
+lower drawdown than mixed hold, on every supplied asset using exactly the
+same scenario. No scenario is selected or discarded. A joint pass rate
+does not measure statistical significance or portfolio diversification.
+The detail and scenario reports preserve actual capital and APY;
+aggregated overview fields say "mixed" if they differ across observations.
+Compare percentage metrics or fee percentage of capital when sizes vary.
+Recovery medians omit unrecovered/no-drawdown observations; the number
+of recovered deepest drawdowns is reported separately. Longest underwater
+days includes unfinished periods.
+
+### Frozen-rule evaluation
+
+The new `--profile baseline` runs exactly one fixed 0.6.0 configuration
+per asset without a parameter sweep. Use it with later dates and a CSV
+containing enough preceding observations for indicator warm-up, ideally
+previously unexamined evaluation prices. Keep the same account assumptions
+as the original experiment. The evaluation starts with fresh portfolios;
+it is not a continuation of the earlier research portfolio.
+No future data is used for individual trading signals, but the research
+design was developed using the 2021–2025 history, so running an additional
+profile on those dates is not out-of-sample validation.

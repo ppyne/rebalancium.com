@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0 - 2026-12-23
+
+- Sampled annualized realized portfolio volatility and zero-target Sortino.
+- Underwater durations, deepest drawdown recovery and time-weighted exposure.
+- 81 predefined volatility, capital and cash-yield sensitivity scenarios.
+- Complete cross-asset joint scenario counts and cash return comparisons.
+- Frozen baseline profile for later, unexamined evaluation periods.
+- Deterministic risk metric and sensitivity regression tests.
+
 ## 0.7.0 - 2026-12-22
 
 - Deterministic hourly regime sensitivity driver using the existing C++ engine.
