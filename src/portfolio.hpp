@@ -8,7 +8,8 @@ struct PortfolioConfig {
     std::vector<std::pair<std::string,std::string>> assets,observers;
     std::size_t lookback=4800,momentum=2160,volatility=720,confirm=2;
     double risk_on=.8,risk_off=.2,target_vol=.30,band=.05,breadth=.5,on_breadth=-1;
-    bool controllers=false,benchmarks=false,all_signals=true;
+    bool controllers=false,benchmarks=false,all_signals=true,protection=false;
+    double floor_fraction=.90,floor_multiplier=3,drawdown_limit=.15,recovery_increment=.05;
     std::size_t entry_confirm=5,exit_confirm=1,momentum_filter=1;
     bool exponential_ma=false;
     int entry_quorum=-1,exit_quorum=-1;
@@ -37,6 +38,8 @@ void portfolio_usage() {
       "  --risk-on-breadth P  Upper regime threshold (max of 75% and min-breadth)\n"
       "  --confirm N          Consecutive qualifying checks for risk increases (2)\n"
       "  --controllers 0|1   Enable four cash-start controller experiments (0)\n"
+      "  --protection 0|1   Add capital-protection experiments and periodic controls (0)\n"
+      "  --floor P --floor-multiplier N --drawdown-limit P --recovery-increment P\n"
       "  --entry-breadth P --exit-breadth P   Controller thresholds (75%,50%)\n"
       "  --ma sma|ema      Trend moving average (sma)\n"
       "  --momentum-filter N  EMA span of lagged momentum (1 = raw)\n"
@@ -87,6 +90,14 @@ PortfolioConfig parse_portfolio(int argc,char** argv) {
             if(v!="0" && v!="1") throw std::runtime_error("Expected --controllers 0 or 1");
             g.controllers=v=="1";
         }
+        else if(k=="--protection") {
+            if(v!="0" && v!="1") throw std::runtime_error("Expected --protection 0 or 1");
+            g.protection=v=="1";
+        }
+        else if(k=="--floor") g.floor_fraction=number(v)/100;
+        else if(k=="--floor-multiplier") g.floor_multiplier=number(v);
+        else if(k=="--drawdown-limit") g.drawdown_limit=number(v)/100;
+        else if(k=="--recovery-increment") g.recovery_increment=number(v)/100;
         else if(k=="--benchmarks") {
             if(v!="0" && v!="1") throw std::runtime_error("Expected --benchmarks 0 or 1");
             g.benchmarks=v=="1";
@@ -137,6 +148,10 @@ PortfolioConfig parse_portfolio(int argc,char** argv) {
     if(g.controllers && (g.exit_breadth<0 || g.entry_breadth>1 ||
        g.entry_breadth<=g.exit_breadth || g.strong_trend<=0 || g.strong_vol<g.target_vol))
         throw std::runtime_error("Invalid controller thresholds or volatility caps");
+    if(g.protection && (!g.controllers || g.floor_fraction<=0 || g.floor_fraction>=1 ||
+       g.floor_multiplier<=0 || g.drawdown_limit<=0 || g.drawdown_limit>=1 ||
+       g.recovery_increment<=0 || g.recovery_increment>1))
+        throw std::runtime_error("Invalid protection parameters; requires controllers");
     if(!g.diagnostics.empty() && !g.controllers)
         throw std::runtime_error("Diagnostics requires --controllers 1");
     std::vector<std::string> sensors;
@@ -394,6 +409,12 @@ int portfolio(int argc,char** argv) {
     if(g.controllers)
         for(const char* name:{"adaptive_vol_cash","hysteresis_vol","strength_vol","strength_adaptive"})
             accounts.emplace_back(name,c.capital,0,n,q[start].seconds);
+    const auto protection_start=accounts.size();
+    if(g.protection) {
+        for(const char* name:{"capital_floor","trailing_floor","drawdown_control","recovery_control"})
+            accounts.emplace_back(name,c.capital,0,n,q[start].seconds);
+        for(int p:{20,40}) accounts.emplace_back("periodic_"+std::to_string(p),c.capital,p/100.,n,q[start].seconds);
+    }
     const auto controller_end=accounts.size();
     std::vector<std::pair<std::size_t,double>> low_band;
     if(g.benchmarks) for(int percent:{10,20,30,40}) {
@@ -447,7 +468,14 @@ int portfolio(int argc,char** argv) {
     std::vector<double> forecasts(dynamic.size()),target_totals(dynamic.size());
     AdaptiveState state(c.weight>0),cash_state(false);
     HysteresisState hysteresis;
-    double strength=0,adaptive_cap=g.target_vol;
+    double strength=0,adaptive_cap=g.target_vol,recovery_target=0;
+    // Targets use the previous sampled NAV and high-water mark, not the execution close.
+    auto floor_cap=[&](const SharedPortfolio& a,double floor) {
+        return g.floor_multiplier*std::max(0.,1-floor/a.ledger.previous);
+    };
+    auto drawdown_cap=[&](const SharedPortfolio& a) {
+        return std::clamp(1-(1-a.ledger.previous/a.ledger.peak)/g.drawdown_limit,0.,1.);
+    };
     auto record=[&](std::size_t i,bool check) {
         if(diagnostics.is_open()) {
             diagnostics<<q[i].date<<','<<q[i].seconds<<','<<accounts[5].ledger.nav()<<','<<accounts[6].ledger.nav();
@@ -548,6 +576,24 @@ int portfolio(int argc,char** argv) {
                 targets.push_back(capped(strength_weights));
                 targets.push_back(cap_at(strength_weights,adaptive_cap));
             }
+            if(g.protection) {
+                const auto base=capped(std::vector<double>(n,hysteresis.open?g.risk_on/n:0));
+                double budget=std::accumulate(base.begin(),base.end(),0.);
+                auto protected_weights=[&](double cap) {
+                    auto w=base;
+                    if(budget>cap) for(auto& x:w) x*=cap/budget;
+                    return w;
+                };
+                targets.push_back(protected_weights(floor_cap(accounts[protection_start],g.floor_fraction*c.capital)));
+                targets.push_back(protected_weights(floor_cap(accounts[protection_start+1],
+                                                               g.floor_fraction*accounts[protection_start+1].ledger.peak)));
+                targets.push_back(protected_weights(budget*drawdown_cap(accounts[protection_start+2])));
+                double desired=budget*drawdown_cap(accounts[protection_start+3]);
+                recovery_target=std::min(desired,recovery_target+g.recovery_increment);
+                targets.push_back(protected_weights(recovery_target));
+                targets.emplace_back(n,.20/n);
+                targets.emplace_back(n,.40/n);
+            }
             for(std::size_t j=0;j<dynamic.size();++j) {
                 auto t=j<3?j:j+1;
                 forecasts[j]=forecast_vol(targets[t],cov);
@@ -565,14 +611,21 @@ int portfolio(int argc,char** argv) {
             for(std::size_t tidx=0;tidx<targets.size();++tidx) {
                 auto aidx=trading[tidx];
                 auto& a=accounts[aidx]; const auto& target=targets[tidx];
-                bool force=aidx<controller_end && ((aidx>=7 && i==start+1) ||
+                bool protected_account=g.protection && aidx>=protection_start && aidx<protection_start+4;
+                bool periodic=g.protection && aidx>=protection_start+4 && aidx<controller_end;
+                if(periodic && ((i-start-1)/c.step+1)%30!=0) continue;
+                bool protection_limited=protected_account &&
+                    std::accumulate(target.begin(),target.end(),0.)+1e-12 <
+                    std::accumulate(targets[8].begin(),targets[8].end(),0.);
+                bool force=periodic || (protected_account && hysteresis_changed) || (aidx<protection_start && ((aidx>=7 && i==start+1) ||
                            (aidx>=8 && aidx<=9 && changed) ||
-                           (aidx==10 && cash_changed) || (aidx>=11 && hysteresis_changed));
+                           (aidx==10 && cash_changed) || (aidx>=11 && hysteresis_changed)));
                 auto nav=a.ledger.nav();
                 std::vector<bool> selected(n);
                 for(std::size_t j=0;j<n;++j) {
                     double actual=a.positions[j]/nav;
-                    selected[j]=force || (target[j]==0 && a.positions[j]>0) ||
+                    selected[j]=force || (protection_limited && actual>target[j]+1e-12) ||
+                        (target[j]==0 && a.positions[j]>0) ||
                         (target[j]>0 && a.positions[j]==0) ||
                         std::abs(actual-target[j])+1e-12>=g.band;
                 }
@@ -582,7 +635,7 @@ int portfolio(int argc,char** argv) {
                     if(!selected[j] || (deviation>0)!=sell || deviation==0) continue;
                     auto t=a.trade(j,target[j],c);
                     if(journal.is_open() && t.amount>0)
-                        journal<<q[i].date<<','<<(aidx==3 || aidx>=controller_end?q[i].date:q[k].date)<<','<<a.ledger.name<<','
+                        journal<<q[i].date<<','<<(periodic || aidx==3 || aidx>=controller_end?q[i].date:q[k].date)<<','<<a.ledger.name<<','
                                <<g.assets[j].first<<','<<(t.sell?"sell":"buy")<<','<<q[i].prices[j]<<','
                                <<t.amount<<','<<t.fee<<','<<a.positions[j]/q[i].prices[j]<<','
                                <<a.ledger.cash<<','<<before<<','<<a.ledger.nav()<<','<<100*target[j]<<'\n';

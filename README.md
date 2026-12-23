@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.14.0 | **License:** BSD-3-Clause |
+**Version:** 0.15.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 Rebalancium is currently an offline research prototype. It does not connect
@@ -1247,3 +1247,75 @@ All boundary timestamps must match exact common closes. The script
 checks that the benchmark series and the common calendar are identical
 across treatments and reconciles the continuous metrics against the
 C++ simulator. It prints no recommendation for real execution.
+
+
+## Capital protection (0.15.0)
+
+The optional `portfolio --controllers 1 --protection 1` experiment
+adds four cash-start overlays on the existing hysteresis controller.
+They use the **previous** sampled NAV V and high-water mark H to
+limit the total risky allocation B proposed by the market controller:
+
+| Overlay | Target risky allocation |
+|---|---|
+| capital_floor | min(B, m * max(0, 1 - F0 / V)) |
+| trailing_floor | min(B, m * max(0, 1 - f * H / V)) |
+| drawdown_control | B * clamp(1 - (1 - V/H) / D, 0, 1) |
+| recovery_control | drawdown target, with increases limited to r per check |
+
+F0 is f times initial capital. Defaults: f=90%, m=3, D=15% and
+r=5 percentage points. Options: `--floor`, `--floor-multiplier`,
+`--drawdown-limit`, `--recovery-increment`. Each overlay tracks its
+own NAV and peak. Recovery limits the target increase, not necessarily
+the actual executed exposure. Reductions when the overlay binds bypass
+the normal weight band, but all trade rejection conditions still apply.
+Execution remains at the next common close, with the original fee model.
+The target can differ from actual holdings due to price moves, bands,
+fees and rejected legs.
+
+These are not guarantees or stop-loss orders. Price gaps, delayed checks,
+slippage and fees may cause breaches. If NAV falls below a floor or the
+drawdown cap reaches zero, the controller can remain indefinitely in
+cash (especially at zero cash yield). The trailing floor ratchets upward;
+no artificial high-water reset is applied.
+
+Two additional controls, periodic_20 and periodic_40, start with 20%
+or 40% total risky exposure and rebalance on each 30th scheduled check
+(approximately monthly for hourly quotes and a 24-close step).
+They use the same fees and sell-before-buy execution, no deviation band,
+and no fee for initial holdings, as with existing passive benchmarks.
+
+### Continuous protection study
+
+`scripts/capital_protection.py` compares the three previously selected
+filter configurations. Supply two held assets and 2–10 observers; the
+first two observers define the four-sensor universe. Extra observers
+remain in the shared calendar but are excluded from the market signal.
+Use the same inputs and boundaries as the signal processing study to
+preserve comparability.
+
+The script runs three configurations (2-sensor SMA smoothed, 4-sensor
+SMA raw, 4-sensor EMA raw) with the unmodified hysteresis baseline,
+four protection overlays and two periodic controls. It writes 21
+continuous observations and their segments, comparing return and drawdown
+with the same configuration's unprotected controller; it also reports
+ex-post volatility-matched buy-and-hold, sampled floor breaches and
+maximum sampled shortfall. No return or protection threshold is optimized.
+These parameters are illustrative research choices. The selection of
+configurations and historical periods is retrospective; independent
+validation remains necessary.
+
+### Execution architecture research
+
+Rebalancium is an offline decision engine, not a custody or settlement
+protocol. The Reserve Index DTF project
+(https://github.com/reserve-protocol/reserve-index-dtf) is a useful
+reference for separating target basket constraints from onchain execution.
+In its Folio contract, the manager starts a rebalance, a launcher can
+open auctions subject to constraints, and unrestricted opening is
+available subject to timing rules. Bidding settles swaps subject to
+auction constraints and settings. This is separate from selecting target
+allocations. No Reserve source code is incorporated here, and this
+preliminary inspection is not a security or license audit. Future
+integration would require independent contract, permission, failure-mode,
+gas, quote, and slippage review; no live orders are implemented.

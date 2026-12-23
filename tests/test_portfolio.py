@@ -44,6 +44,40 @@ class PortfolioTests(unittest.TestCase):
     def read_summary(self, text):
         return {r["strategy"]:r for r in csv.DictReader(io.StringIO(text))}
 
+    def test_capital_protection_is_causal_and_optional(self):
+        prices=[100,110,120,130,140,150,160,50,51,52,53,54,55,56,57,58]
+        self.write(self.a,prices)
+        self.write(self.b,[2*p for p in prices])
+        flags=["--controllers","1","--entry-confirm","1","--target-vol","1000",
+               "--strong-vol","1000","--fee-bps","0","--fixed-fee","0"]
+        baseline=self.read_summary(run(*self.args,*flags))
+        stats=self.read_summary(run(*self.args,*flags,"--protection","1"))
+        eq=rows(self.equity)
+        self.assertEqual(baseline["hysteresis_vol"],stats["hysteresis_vol"])
+        self.assertAlmostEqual(float(eq[1]["capital_floor_target_risky_pct"]),30)
+        self.assertAlmostEqual(float(eq[1]["trailing_floor_target_risky_pct"]),30)
+        self.assertAlmostEqual(float(eq[1]["drawdown_control_target_risky_pct"]),80)
+        self.assertAlmostEqual(float(eq[1]["recovery_control_target_risky_pct"]),5)
+        self.assertEqual(int(stats["periodic_20"]["trades"]),0)
+        # Change only the execution close: previous close targets cannot change.
+        old=eq[1]["capital_floor_target_risky_pct"]
+        prices[4]=70
+        self.write(self.a,prices)
+        self.write(self.b,[2*p for p in prices])
+        run(*self.args,*flags,"--protection","1")
+        self.assertEqual(rows(self.equity)[1]["capital_floor_target_risky_pct"],old)
+        self.assertNotEqual(subprocess.run(["./rebalancium","portfolio",*map(str,self.args),
+                                           "--protection","1"],capture_output=True).returncode,0)
+
+    def test_periodic_controls_trade_on_thirtieth_check(self):
+        prices=[100+i*2 for i in range(40)]
+        self.write(self.a,prices)
+        self.write(self.b,[2*p for p in prices])
+        run(*self.args,"--controllers","1","--protection","1")
+        trades=[r for r in rows(self.trades) if r["strategy"]=="periodic_20"]
+        self.assertTrue(trades)
+        self.assertEqual({r["timestamp"] for r in trades},{"2025-02-03"})
+
     def test_exit_and_confirmed_reentry(self):
         prices = [130,120,110,100,90,100,110,120,130,140]
         self.write(self.a,prices)

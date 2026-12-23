@@ -120,7 +120,7 @@ def cycle_summary(window,mode,strategy,cycles):
                 total_cycle_fees_usd=sum(r["fees_usd"] for r in cycles))
 
 
-def run_case(args,assets,observers,dates,mode,omitted,diagnostics,extra_options=()):
+def run_case(args,assets,observers,dates,mode,omitted,diagnostics,extra_options=(),expected_strategies=CONTROLLER_STRATEGIES):
     cmd=[str(args.binary),"portfolio"]
     for flag,items in (("--asset",assets),("--observe",observers)):
         for name,path in items.items():
@@ -144,7 +144,7 @@ def run_case(args,assets,observers,dates,mode,omitted,diagnostics,extra_options=
     if cp.returncode:
         raise RuntimeError(f"{mode}/{dates}: {cp.stderr.strip()}")
     raw=list(csv.DictReader(cp.stdout.splitlines()))
-    if tuple(r["strategy"] for r in raw)!=CONTROLLER_STRATEGIES:
+    if tuple(r["strategy"] for r in raw)!=expected_strategies:
         raise RuntimeError("Unexpected simulator strategy list")
     with diagnostics.open() as f:
         curve=list(csv.DictReader(f))

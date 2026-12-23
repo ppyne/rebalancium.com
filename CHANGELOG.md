@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.0 - 2026-12-23
+
+- Optional fixed and trailing capital floors, drawdown control and gradual target recovery.
+- Periodic low-exposure benchmark portfolios and continuous protection study.
+- Floor breach diagnostics, causal targets and regression tests.
+- Document future decision/execution separation and Reserve reference.
+
 ## 0.14.0 - 2026-12-23
 
 - Optional causal EMA trend and smoothed momentum filters.
