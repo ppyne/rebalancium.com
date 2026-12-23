@@ -1,5 +1,6 @@
 #pragma once
 #include <numeric>
+#include <deque>
 
 // A shared cash account, multiple spot holdings, and causal trend/volatility
 // decisions on exact common closes. No leverage, shorting, or forward fill.
@@ -9,6 +10,9 @@ struct PortfolioConfig {
     std::size_t lookback=4800,momentum=2160,volatility=720,confirm=2;
     double risk_on=.8,risk_off=.2,target_vol=.30,band=.05,breadth=.5,on_breadth=-1;
     bool controllers=false,benchmarks=false,all_signals=true,protection=false;
+    std::size_t execution_delay=0,periodic_checks=30;
+    double buy_max_cost=std::numeric_limits<double>::infinity(),shock_fraction=0;
+    std::string shock_at;
     double floor_fraction=.90,floor_multiplier=3,drawdown_limit=.15,recovery_increment=.05;
     std::size_t entry_confirm=5,exit_confirm=1,momentum_filter=1;
     bool exponential_ma=false;
@@ -30,6 +34,10 @@ void portfolio_usage() {
       "  --start DATE --end DATE   Evaluation boundaries (exact common closes)\n"
       "  --lookback N --momentum N --vol-window N   Observation counts (4800,2160,720)\n"
       "  --step N             Check interval (24)\n"
+      "  --execution-delay N  Additional common closes between decision and execution (0)\n"
+      "  --periodic-checks N  Checks per periodic benchmark rebalance (30)\n"
+      "  --buy-max-cost-bps N  Reject expensive purchases only\n"
+      "  --shock-at DATE --shock-pct P  Synthetic permanent common price drop\n"
       "  --weight P           Initial total risky exposure and fixed benchmark (55%)\n"
       "  --risk-on P --risk-off P  Total sleeve budget factors (80%,20%)\n"
       "  --target-vol P       Indicative covariance-based annual vol cap (30%)\n"
@@ -75,6 +83,15 @@ PortfolioConfig parse_portfolio(int argc,char** argv) {
         else if(k=="--momentum") g.momentum=positive_integer(v,1000000000);
         else if(k=="--vol-window") g.volatility=positive_integer(v,1000000000);
         else if(k=="--step") c.step=positive_integer(v,1000000000);
+        else if(k=="--execution-delay") {
+            double d=number(v);
+            if(d<0 || d>1000000000 || std::floor(d)!=d) throw std::runtime_error("Invalid execution delay");
+            g.execution_delay=static_cast<std::size_t>(d);
+        }
+        else if(k=="--periodic-checks") g.periodic_checks=positive_integer(v,1000000000);
+        else if(k=="--buy-max-cost-bps") g.buy_max_cost=number(v)/10000;
+        else if(k=="--shock-at") g.shock_at=v;
+        else if(k=="--shock-pct") g.shock_fraction=number(v)/100;
         else if(k=="--confirm") g.confirm=positive_integer(v,1000000000);
         else if(k=="--weight") c.weight=number(v)/100;
         else if(k=="--risk-on") g.risk_on=number(v)/100;
@@ -148,6 +165,9 @@ PortfolioConfig parse_portfolio(int argc,char** argv) {
     if(g.controllers && (g.exit_breadth<0 || g.entry_breadth>1 ||
        g.entry_breadth<=g.exit_breadth || g.strong_trend<=0 || g.strong_vol<g.target_vol))
         throw std::runtime_error("Invalid controller thresholds or volatility caps");
+    if(g.execution_delay>c.step || g.buy_max_cost<0 || g.shock_fraction<0 || g.shock_fraction>=1 ||
+       (g.shock_at.empty()!=(g.shock_fraction==0)))
+        throw std::runtime_error("Invalid stress parameters (delay must not exceed step; shock needs date and positive drop)");
     if(g.protection && (!g.controllers || g.floor_fraction<=0 || g.floor_fraction>=1 ||
        g.floor_multiplier<=0 || g.drawdown_limit<=0 || g.drawdown_limit>=1 ||
        g.recovery_increment<=0 || g.recovery_increment>1))
@@ -323,7 +343,7 @@ struct SharedPortfolio {
     }
     // Individual leg targets use total pre-leg NAV and solve for fees.
     // Sales precede purchases, never spend other risky assets as cash.
-    Trade trade(std::size_t j,double w,const Config& c) {
+    Trade trade(std::size_t j,double w,const Config& c,double buy_max_cost) {
         auto nav=ledger.nav();
         double old=positions[j],deviation=old-w*nav;
         bool sell=deviation>0;
@@ -336,7 +356,7 @@ struct SharedPortfolio {
         double cash=ledger.cash+(sell?notional:-notional)-fee;
         double holding=old+(sell?-notional:notional);
         if(cash<0 && cash>=-1e-14*nav) cash=0;
-        if(notional<=0 || notional<c.min_trade || fee>=nav || fee/notional>c.max_cost ||
+        if(notional<=0 || notional<c.min_trade || fee>=nav || fee/notional>c.max_cost || (!sell && fee/notional>buy_max_cost) ||
            cash<0 || holding<0 || std::abs(holding/(nav-fee)-w)>=std::abs(deviation/nav)) {
             ++rejected;
             return {};
@@ -364,6 +384,12 @@ int portfolio(int argc,char** argv) {
     if(q.size()<2) throw std::runtime_error("Not enough common quotes");
     auto start=g.start.empty()?warmup:index(g.start),last=g.end.empty()?q.size()-1:index(g.end);
     if(start<warmup || start>=last) throw std::runtime_error("Not enough common warm-up or evaluation intervals");
+    if(!g.shock_at.empty()) {
+        auto shock=index(g.shock_at);
+        if(shock<=start || shock>last) throw std::runtime_error("Shock must fall inside evaluation after start");
+        for(std::size_t i=shock;i<=last;++i)
+            for(auto& price:q[i].prices) price*=1-g.shock_fraction;
+    }
     auto n=g.assets.size(),universe=n+g.observers.size();
     std::vector<bool> active(universe);
     std::size_t signal_count=0;
@@ -515,6 +541,12 @@ int portfolio(int argc,char** argv) {
     };
     record(start,false);
     std::vector<double> fixed(n,c.weight/n);
+    struct PendingTarget {
+        std::size_t account,due,signal;
+        std::vector<double> weights;
+        bool force,protection_limited;
+    };
+    std::deque<PendingTarget> pending;
     for(std::size_t i=start+1;i<=last;++i) {
         std::vector<bool> was_cash;
         for(auto& a:accounts) { was_cash.push_back(a.all_cash()); a.mark(q[i-1],q[i],c.apy); }
@@ -610,21 +642,33 @@ int portfolio(int argc,char** argv) {
                 }
             for(std::size_t tidx=0;tidx<targets.size();++tidx) {
                 auto aidx=trading[tidx];
-                auto& a=accounts[aidx]; const auto& target=targets[tidx];
+                const auto& target=targets[tidx];
                 bool protected_account=g.protection && aidx>=protection_start && aidx<protection_start+4;
                 bool periodic=g.protection && aidx>=protection_start+4 && aidx<controller_end;
-                if(periodic && ((i-start-1)/c.step+1)%30!=0) continue;
+                if(periodic && ((i-start-1)/c.step+1)%g.periodic_checks!=0) continue;
                 bool protection_limited=protected_account &&
                     std::accumulate(target.begin(),target.end(),0.)+1e-12 <
                     std::accumulate(targets[8].begin(),targets[8].end(),0.);
                 bool force=periodic || (protected_account && hysteresis_changed) || (aidx<protection_start && ((aidx>=7 && i==start+1) ||
                            (aidx>=8 && aidx<=9 && changed) ||
                            (aidx==10 && cash_changed) || (aidx>=11 && hysteresis_changed)));
+                pending.push_back({aidx,i+g.execution_delay,
+                    periodic || aidx==3 || aidx>=controller_end?i:k,
+                    target,force,protection_limited});
+            }
+        }
+        // Target weights and flags are frozen at decision time; the execution
+        // engine uses current holdings and prices. No stale future closes.
+        while(!pending.empty() && pending.front().due==i) {
+                auto order=std::move(pending.front());
+                pending.pop_front();
+                auto& a=accounts[order.account];
+                const auto& target=order.weights;
                 auto nav=a.ledger.nav();
                 std::vector<bool> selected(n);
                 for(std::size_t j=0;j<n;++j) {
                     double actual=a.positions[j]/nav;
-                    selected[j]=force || (protection_limited && actual>target[j]+1e-12) ||
+                    selected[j]=order.force || (order.protection_limited && actual>target[j]+1e-12) ||
                         (target[j]==0 && a.positions[j]>0) ||
                         (target[j]>0 && a.positions[j]==0) ||
                         std::abs(actual-target[j])+1e-12>=g.band;
@@ -633,14 +677,13 @@ int portfolio(int argc,char** argv) {
                 for(bool sell:{true,false}) for(std::size_t j=0;j<n;++j) {
                     double before=a.ledger.nav(),deviation=a.positions[j]-target[j]*before;
                     if(!selected[j] || (deviation>0)!=sell || deviation==0) continue;
-                    auto t=a.trade(j,target[j],c);
+                    auto t=a.trade(j,target[j],c,g.buy_max_cost);
                     if(journal.is_open() && t.amount>0)
-                        journal<<q[i].date<<','<<(periodic || aidx==3 || aidx>=controller_end?q[i].date:q[k].date)<<','<<a.ledger.name<<','
+                        journal<<q[i].date<<','<<q[order.signal].date<<','<<a.ledger.name<<','
                                <<g.assets[j].first<<','<<(t.sell?"sell":"buy")<<','<<q[i].prices[j]<<','
                                <<t.amount<<','<<t.fee<<','<<a.positions[j]/q[i].prices[j]<<','
                                <<a.ledger.cash<<','<<before<<','<<a.ledger.nav()<<','<<100*target[j]<<'\n';
                 }
-            }
         }
         auto& market=accounts[risky_index].ledger;
         int direction=(market.nav()>market.previous)-(market.nav()<market.previous);

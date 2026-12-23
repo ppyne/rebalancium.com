@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.15.0 | **License:** BSD-3-Clause |
+**Version:** 0.16.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 Rebalancium is currently an offline research prototype. It does not connect
@@ -1319,3 +1319,90 @@ allocations. No Reserve source code is incorporated here, and this
 preliminary inspection is not a security or license audit. Future
 integration would require independent contract, permission, failure-mode,
 gas, quote, and slippage review; no live orders are implemented.
+
+
+## Robustness, micro portfolios and execution stress (0.16.0)
+
+`scripts/stress_study.py` compares the four-sensor SMA/raw strategy
+and two protection overlays with 20% and 40% periodic allocations
+and cash. The first two observers are active alongside the two held
+assets; any additional observers preserve the common calendar only.
+
+The study uses predeclared scenarios, not a Cartesian optimization:
+
+- Micro portfolios: initial capital 10, 50, 100, 1,000, 10,000,
+  100,000 USD; fixed costs of 0, 0.001, 0.01 and 0.10 USD per leg.
+  At 10, 50 and 100 USD also compare a 100-bps purchase cost ceiling
+  for 0.01 and 0.10 USD fixed fees. The proportional cost is 10 bps.
+- Trailing floor: 80%, 85%, 90%, 95% crossed with multipliers
+  1, 2, 3 and 5. Drawdown limit: 5%, 10%, 15%, 20%.
+- Proportional fee sensitivity: 1, 25 and 50 bps against 10 bps.
+- Check every 1, 4, 12 or 24 aligned observations. Scale entry
+  confirmation counts to 120 observations (five checks at step 24);
+  exit is one check. The periodic controls retain 720 observations
+  between checks (not a calendar month).
+- Additional execution delay of 1, 4 or 24 observations at step 24.
+- For each explicit `--shock-at DATE`, separately apply a 20% or
+  40% permanent common price-level drop to every aligned series
+  starting at that exact observation. Subsequent relative returns
+  are unchanged. No altered history before the shock.
+
+The default reference is 1,000 USD, 10 bps + 0.10 USD per leg,
+24-observation checks, no additional delay, floor 90%, multiplier 3,
+drawdown limit 15%, no cash yield. `--profile micro|stress|all`
+selects the scenarios. With two shock dates, all runs 64 scenarios
+and emits 384 strategy observations (six strategies per scenario).
+The micro profile alone runs 31 scenarios including the reference.
+Reports include dollar profit, drawdown, exposure, cash time,
+successful and rejected legs, fee burden relative to initial capital,
+and excess returns against the periodic benchmarks in the same case.
+The trailing-floor-breached flag simply tests actual sampled maximum
+drawdown against the case's floor percentage; it is not an intrabar
+guarantee. These are historical sensitivity tests, not independent
+out-of-sample validation.
+
+### New execution options
+
+`--execution-delay N` (0 to step) freezes target weights and decision
+flags at the normal check, then executes after N additional common
+closes; it retains the original signal date in the journal. Orders
+are processed in chronological order, unexecuted orders at the end
+are discarded. Trade sizing, bands, fees and rejections use actual
+holdings at execution; the delayed target can be stale. With delay
+zero, previous behavior is preserved. `--periodic-checks N` defaults
+to 30 and controls the frequency of the periodic protection controls.
+
+`--buy-max-cost-bps N` applies a fee-to-notional ceiling only to buys.
+A rejected purchase remains unfilled; cash may earn no return. Sales
+are not blocked by this new guard, although existing constraints,
+market prices and insufficient funds can still prevent an exit.
+This is not a full estimate of real onchain costs.
+
+`--shock-at DATE --shock-pct P` is a synthetic stress fixture, not a
+prediction. Prices after the shock are rescaled; no liquidity drought,
+MEV, token depeg or independent execution slippage is modelled.
+
+Historical quotes are USD stablecoin pairs: a 10 USD simulation is a
+small-capital proxy for 10 EUR, not a currency-converted result. No
+network fee quote, custody fee, initial deposit/redemption cost,
+token precision, tax, or minimum real DEX order is modelled here;
+the existing initial passive holdings remain fee-free in the model.
+A real micro portfolio must additionally account for all those costs.
+Pooling or batching execution could reduce per-investor costs, but
+is not implemented or assumed by the simulation.
+
+Example:
+
+```sh
+python3 scripts/stress_study.py \
+  --asset BTC=data/downloads/BTCUSDT-1h-2021-01_2026-11.csv \
+  --asset ETH=data/downloads/ETHUSDT-1h-2021-01_2026-11.csv \
+  --observe BNB=data/downloads/BNBUSDT-1h-2021-01_2026-11.csv \
+  --observe SOL=data/downloads/SOLUSDT-1h-2021-01_2026-11.csv \
+  --start 2022-01-01T14:00:00Z --end 2026-12-01T00:00:00Z \
+  --shock-at 2024-01-01T00:00:00Z --shock-at 2025-01-01T00:00:00Z \
+  --jobs 4 --profile all --output-dir reports/stress
+```
+
+Include the same ten observers as the previous capital protection
+study to preserve exactly the earlier aligned calendar.

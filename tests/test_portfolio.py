@@ -78,6 +78,42 @@ class PortfolioTests(unittest.TestCase):
         self.assertTrue(trades)
         self.assertEqual({r["timestamp"] for r in trades},{"2025-02-03"})
 
+    def test_execution_delay_and_shock(self):
+        prices=[100,110,120,130,140,150,160,170,180]
+        self.write(self.a,prices)
+        self.write(self.b,[2*p for p in prices])
+        flags=["--controllers","1","--entry-confirm","1","--target-vol","1000",
+               "--strong-vol","1000","--fee-bps","0","--fixed-fee","0"]
+        run(*self.args,*flags)
+        original=[r for r in rows(self.trades) if r["strategy"]=="hysteresis_vol"][0]
+        run(*self.args,*flags,"--execution-delay","1")
+        delayed=[r for r in rows(self.trades) if r["strategy"]=="hysteresis_vol"][0]
+        self.assertEqual(delayed["signal_timestamp"],original["signal_timestamp"])
+        self.assertEqual(delayed["target_weight_pct"],original["target_weight_pct"])
+        self.assertEqual(original["timestamp"],"2025-01-05")
+        self.assertEqual(delayed["timestamp"],"2025-01-06")
+        self.assertNotEqual(float(original["price"]),float(delayed["price"]))
+        plain=self.read_summary(run(*self.args,*flags))
+        shocked=self.read_summary(run(*self.args,*flags,"--shock-at","2025-01-06","--shock-pct","40"))
+        self.assertAlmostEqual(float(shocked["risky_asset"]["final_usd"]),
+                               .6*float(plain["risky_asset"]["final_usd"]),places=7)
+
+    def test_micro_buy_cost_guard_does_not_block_sales(self):
+        self.write(self.a,[100,110,120,130,140,150,160,170,180])
+        self.write(self.b,[200,220,240,260,280,300,320,340,360])
+        flags=["--controllers","1","--entry-confirm","1","--target-vol","1000",
+               "--strong-vol","1000","--capital","10","--fixed-fee",".1"]
+        stats=self.read_summary(run(*self.args,*flags,"--buy-max-cost-bps","100"))
+        self.assertEqual(int(stats["hysteresis_vol"]["trades"]),0)
+        self.assertGreater(int(stats["hysteresis_vol"]["rejected_legs"]),0)
+        self.assertEqual(float(stats["hysteresis_vol"]["final_usd"]),10)
+        self.write(self.a,[180,170,160,150,140,130,120,110,100])
+        self.write(self.b,[360,340,320,300,280,260,240,220,200])
+        stats=self.read_summary(run(*self.args,*flags,"--buy-max-cost-bps","100"))
+        self.assertEqual(float(stats["cash_exit"]["final_risky_pct"]),0)
+        self.assertTrue(any(r["side"]=="sell" and float(r["fee"])/float(r["notional"])>.01
+                            for r in rows(self.trades) if r["strategy"]=="cash_exit"))
+
     def test_exit_and_confirmed_reentry(self):
         prices = [130,120,110,100,90,100,110,120,130,140]
         self.write(self.a,prices)

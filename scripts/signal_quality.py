@@ -135,8 +135,9 @@ def run_case(args,assets,observers,dates,mode,omitted,diagnostics,extra_options=
                 "--entry-confirm",str(args.entry_confirm),"--exit-confirm",str(args.exit_confirm),
                 "--strong-trend","20","--strong-vol","50",
                 "--cash-apy",str(args.cash_apy),"--capital",str(args.capital),
-                "--fee-bps",str(args.fee_bps),"--fixed-fee",str(args.fixed_fee),
-                "--diagnostics",str(diagnostics)])
+                "--fee-bps",str(args.fee_bps),"--fixed-fee",str(args.fixed_fee)])
+    if diagnostics is not None:
+        cmd.extend(["--diagnostics",str(diagnostics)])
     if omitted is not None:
         cmd.extend(["--exclude-signal",omitted])
     cmd.extend(extra_options)
@@ -146,6 +147,8 @@ def run_case(args,assets,observers,dates,mode,omitted,diagnostics,extra_options=
     raw=list(csv.DictReader(cp.stdout.splitlines()))
     if tuple(r["strategy"] for r in raw)!=expected_strategies:
         raise RuntimeError("Unexpected simulator strategy list")
+    if diagnostics is None:
+        return {r["strategy"]:r for r in raw},None
     with diagnostics.open() as f:
         curve=list(csv.DictReader(f))
     if len(curve)<2:

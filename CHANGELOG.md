@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.0 - 2026-12-23
+
+- Micro-capital and fixed-fee sensitivity from 10 USD.
+- Purchase-only fee ceiling, frozen delayed targets and synthetic price shocks.
+- Predeclared floor, drawdown, cost and timing stress scenarios with periodic controls.
+- Regression, delayed execution, shock and micro-account tests.
+
 ## 0.15.0 - 2026-12-23
 
 - Optional fixed and trailing capital floors, drawdown control and gradual target recovery.
