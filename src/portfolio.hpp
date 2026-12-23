@@ -7,7 +7,7 @@ struct PortfolioConfig {
     Config account;
     std::vector<std::pair<std::string,std::string>> assets;
     std::size_t lookback=4800,momentum=2160,volatility=720,confirm=2;
-    double risk_on=.8,risk_off=.2,target_vol=.30,band=.05,breadth=.5;
+    double risk_on=.8,risk_off=.2,target_vol=.30,band=.05,breadth=.5,on_breadth=-1;
     std::string start,end,equity,journal,correlations;
     PortfolioConfig() { account.weight=.55; account.step=24; }
 };
@@ -23,7 +23,8 @@ void portfolio_usage() {
       "  --target-vol P       Indicative covariance-based annual vol cap (30%)\n"
       "  --band P             Actual per-asset weight deviation (5 pp); zero exits bypass it\n"
       "  --min-breadth P      Minimum bullish asset fraction for breadth gate (50%)\n"
-      "  --confirm N          Consecutive qualifying checks to reopen gate (2)\n"
+      "  --risk-on-breadth P  Upper regime threshold (max of 75% and min-breadth)\n"
+      "  --confirm N          Consecutive qualifying checks for risk increases (2)\n"
       "  --capital N --fee-bps N --fixed-fee N --cash-apy P\n"
       "  --min-trade N --max-cost-bps N\n"
       "  --output FILE --equity FILE --trades FILE --correlations FILE\n";
@@ -57,6 +58,10 @@ PortfolioConfig parse_portfolio(int argc,char** argv) {
         else if(k=="--target-vol") g.target_vol=number(v)/100;
         else if(k=="--band") g.band=number(v)/100;
         else if(k=="--min-breadth") g.breadth=number(v)/100;
+        else if(k=="--risk-on-breadth") {
+            g.on_breadth=number(v)/100;
+            if(g.on_breadth<=0 || g.on_breadth>1) throw std::runtime_error("Invalid risk-on breadth");
+        }
         else if(k=="--start") g.start=v;
         else if(k=="--end") g.end=v;
         else if(k=="--output") c.output=v;
@@ -71,10 +76,11 @@ PortfolioConfig parse_portfolio(int argc,char** argv) {
         else if(k=="--max-cost-bps") c.max_cost=number(v)/10000;
         else throw std::runtime_error("Unknown portfolio option: "+k);
     }
+    if(g.on_breadth<0) g.on_breadth=std::max(.75,g.breadth);
     if(g.assets.size()<2 || g.assets.size()>12 || c.capital<=0 || c.weight<0 || c.weight>1 ||
        c.fee<0 || c.fee>=1 || c.fixed<0 || c.apy<=-1 || c.min_trade<0 || c.max_cost<0 ||
        g.risk_off<0 || g.risk_on>1 || g.risk_off>=g.risk_on || g.target_vol<=0 ||
-       g.band<0 || g.band>=1 || g.breadth<=0 || g.breadth>1 || g.volatility<2)
+       g.band<0 || g.band>=1 || g.breadth<=0 || g.breadth>1 || g.on_breadth<g.breadth || g.on_breadth>1 || g.volatility<2)
         throw std::runtime_error("Portfolio parameter out of range (requires 2-12 assets)");
     std::sort(g.assets.begin(),g.assets.end());
     std::vector<std::string> paths{c.output,g.equity,g.journal,g.correlations};
@@ -148,6 +154,36 @@ double forecast_vol(const std::vector<double>& w,const std::vector<double>& cov)
         for(std::size_t k=0;k<w.size();++k) variance+=w[j]*cov[j*w.size()+k]*w[k];
     return std::sqrt(std::max(0.L,variance));
 }
+
+// Two independent confirmation counters: repeated qualification for the
+// lower and upper thresholds. Risk reduction is immediate; increases wait.
+struct AdaptiveState {
+    int level;
+    std::size_t lower_checks=0,upper_checks=0;
+    explicit AdaptiveState(bool initially_exposed):level(initially_exposed?2:0) {}
+    bool update(double participation,const PortfolioConfig& g) {
+        const bool lower=participation+1e-12>=g.breadth;
+        const bool upper=participation+1e-12>=g.on_breadth;
+        lower_checks=lower?std::min(g.confirm,lower_checks+1):0;
+        upper_checks=upper?std::min(g.confirm,upper_checks+1):0;
+        int previous=level,desired=upper?2:lower?1:0;
+        if(desired<level) level=desired;
+        else if(desired>level) {
+            if(upper_checks>=g.confirm) level=2;
+            else if(lower_checks>=g.confirm && level==0) level=1;
+        }
+        return previous!=level;
+    }
+};
+
+struct CaptureMetrics {
+    long double up=0,down=0;
+    void observe(double nav,double previous,int direction) {
+        double r=std::log(nav)-std::log(previous);
+        if(direction>0) up+=r;
+        else if(direction<0) down+=r;
+    }
+};
 
 struct SharedPortfolio {
     Ledger ledger;
@@ -229,6 +265,13 @@ int portfolio(int argc,char** argv) {
         accounts.emplace_back(name,c.capital,c.weight,n,q[start].seconds);
     accounts.emplace_back("cash",c.capital,0,n,q[start].seconds);
     accounts.emplace_back("risky_asset",c.capital,1,n,q[start].seconds);
+    for(const char* name:{"gated_band","adaptive_band","adaptive_vol"})
+        accounts.emplace_back(name,c.capital,c.weight,n,q[start].seconds);
+    // Keep existing strategies and CSV columns in their original order.
+    constexpr std::size_t risky_index=6;
+    const std::vector<std::size_t> dynamic{0,1,2,7,8,9};
+    const std::vector<std::size_t> trading{0,1,2,3,7,8,9};
+    std::vector<CaptureMetrics> capture(accounts.size());
     auto equity=report_stream(g.equity),journal=report_stream(g.journal),correlations=report_stream(g.correlations);
     if(equity.is_open()) {
         equity<<"timestamp,signal_timestamp,bullish_breadth_pct,breadth_gate_open";
@@ -238,6 +281,10 @@ int portfolio(int argc,char** argv) {
             equity<<','<<a.ledger.name<<"_nav,"<<a.ledger.name<<"_cash,"<<a.ledger.name<<"_risky_pct";
             for(const auto& asset:g.assets) equity<<','<<a.ledger.name<<'_'<<asset.first<<"_weight_pct";
         }
+        equity<<",adaptive_regime";
+        for(std::size_t j=3;j<dynamic.size();++j)
+            equity<<','<<accounts[dynamic[j]].ledger.name<<"_forecast_vol_pct,"
+                  <<accounts[dynamic[j]].ledger.name<<"_target_risky_pct";
         equity<<'\n';
     }
     if(journal.is_open())
@@ -247,20 +294,26 @@ int portfolio(int argc,char** argv) {
     bool gate=true;
     std::size_t confirmed=0;
     double breadth=0;
-    std::vector<double> forecasts(3),target_totals(3);
+    std::vector<double> forecasts(dynamic.size()),target_totals(dynamic.size());
+    AdaptiveState state(c.weight>0);
     auto record=[&](std::size_t i,bool check) {
         if(!equity.is_open()) return;
         equity<<q[i].date<<',';
         if(check) {
             equity<<q[i-1].date<<','<<100*breadth<<','<<gate;
-            for(double f:forecasts) equity<<','<<100*f;
-            for(double w:target_totals) equity<<','<<100*w;
+            for(std::size_t j=0;j<3;++j) equity<<','<<100*forecasts[j];
+            for(std::size_t j=0;j<3;++j) equity<<','<<100*target_totals[j];
         } else equity<<",,,,,,,,";
         for(auto& a:accounts) {
             auto nav=a.ledger.nav();
             equity<<','<<nav<<','<<a.ledger.cash<<','<<100*a.ledger.risky/nav;
             for(double p:a.positions) equity<<','<<100*p/nav;
         }
+        if(check) {
+            equity<<','<<(state.level==2?"risk_on":state.level==1?"risk_off":"cash");
+            for(std::size_t j=3;j<dynamic.size();++j)
+                equity<<','<<100*forecasts[j]<<','<<100*target_totals[j];
+        } else for(std::size_t j=0;j<1+2*(dynamic.size()-3);++j) equity<<',';
         equity<<'\n';
     };
     record(start,false);
@@ -289,11 +342,15 @@ int portfolio(int argc,char** argv) {
                 if(v>g.target_vol) for(auto& x:w) x*=g.target_vol/v;
                 return w;
             };
+            bool changed=state.update(breadth,g);
+            double budget=state.level==2?g.risk_on:state.level==1?g.risk_off:0;
+            std::vector<double> adaptive(n,budget/n),gated(n,gate?g.risk_on/n:0);
             std::vector<std::vector<double>> targets{capped(normal),capped(exit),
-                    gate?capped(exit):std::vector<double>(n),fixed};
-            for(std::size_t j=0;j<3;++j) {
-                forecasts[j]=forecast_vol(targets[j],cov);
-                target_totals[j]=std::accumulate(targets[j].begin(),targets[j].end(),0.);
+                    gate?capped(exit):std::vector<double>(n),fixed,gated,adaptive,capped(adaptive)};
+            for(std::size_t j=0;j<dynamic.size();++j) {
+                auto t=j<3?j:j+1;
+                forecasts[j]=forecast_vol(targets[t],cov);
+                target_totals[j]=std::accumulate(targets[t].begin(),targets[t].end(),0.);
             }
             if(correlations.is_open())
                 for(std::size_t j=0;j<n;++j) for(std::size_t z=j;z<n;++z) {
@@ -303,13 +360,15 @@ int portfolio(int argc,char** argv) {
                     if(denom>1e-20) correlations<<std::clamp(cov[j*n+z]/denom,-1.,1.);
                     correlations<<'\n';
                 }
-            for(std::size_t aidx=0;aidx<targets.size();++aidx) {
-                auto& a=accounts[aidx]; const auto& target=targets[aidx];
+            for(std::size_t tidx=0;tidx<targets.size();++tidx) {
+                auto aidx=trading[tidx];
+                auto& a=accounts[aidx]; const auto& target=targets[tidx];
+                bool force=(aidx>=7 && i==start+1) || (aidx>=8 && changed);
                 auto nav=a.ledger.nav();
                 std::vector<bool> selected(n);
                 for(std::size_t j=0;j<n;++j) {
                     double actual=a.positions[j]/nav;
-                    selected[j]=(target[j]==0 && a.positions[j]>0) ||
+                    selected[j]=force || (target[j]==0 && a.positions[j]>0) ||
                         (target[j]>0 && a.positions[j]==0) ||
                         std::abs(actual-target[j])+1e-12>=g.band;
                 }
@@ -326,7 +385,13 @@ int portfolio(int argc,char** argv) {
                 }
             }
         }
-        for(std::size_t j=0;j<accounts.size();++j) accounts[j].sample(q[i].seconds,was_cash[j]);
+        auto& market=accounts[risky_index].ledger;
+        int direction=(market.nav()>market.previous)-(market.nav()<market.previous);
+        for(std::size_t j=0;j<accounts.size();++j) {
+            auto& a=accounts[j];
+            capture[j].observe(a.ledger.nav(),a.ledger.previous,direction);
+            a.sample(q[i].seconds,was_cash[j]);
+        }
         record(i,check);
     }
     for(auto* out:{&equity,&journal,&correlations})
@@ -335,9 +400,11 @@ int portfolio(int argc,char** argv) {
     auto summary=[&](std::ostream& out) {
         out<<"strategy,start,end,assets,initial_usd,final_usd,return_pct,cagr_pct,max_drawdown_pct,calmar,"
               "trades,turnover_usd,fees_usd,final_cash,final_risky_pct,full_cash_time_pct,full_cash_exits,full_cash_entries,rejected_legs,"
-              "realized_vol_pct,sortino_rf0,max_underwater_days,max_drawdown_recovery_days,mean_risky_weight_pct\n"
+              "realized_vol_pct,sortino_rf0,max_underwater_days,max_drawdown_recovery_days,mean_risky_weight_pct,"
+              "up_capture_pct,down_capture_pct\n"
            <<std::fixed<<std::setprecision(10);
-        for(const auto& a:accounts) {
+        for(std::size_t j=0;j<accounts.size();++j) {
+            const auto& a=accounts[j];
             const auto& l=a.ledger;
             auto cagr=std::expm1(std::log(l.nav()/c.capital)/years)*100;
             out<<l.name<<','<<q[start].date<<','<<q[last].date<<','<<n<<','<<c.capital<<','<<l.nav()
@@ -349,6 +416,10 @@ int portfolio(int argc,char** argv) {
             out<<','<<l.trades<<','<<l.turnover<<','<<l.fees<<','<<l.cash<<','<<100*l.risky/l.nav()
                <<','<<100*a.cash_seconds/a.risk.elapsed()<<','<<a.exits<<','<<a.entries<<','<<a.rejected;
             a.risk.print(out);
+            out<<',';
+            if(capture[risky_index].up>0) out<<100*capture[j].up/capture[risky_index].up;
+            out<<',';
+            if(capture[risky_index].down<0) out<<100*capture[j].down/capture[risky_index].down;
             out<<'\n';
         }
     };

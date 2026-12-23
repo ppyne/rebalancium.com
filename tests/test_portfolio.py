@@ -106,6 +106,48 @@ class PortfolioTests(unittest.TestCase):
             self.assertNotIn(None,r)  # every row matches header width
             self.assertTrue(all(v is not None for v in r.values()))
 
+    def test_adaptive_partial_and_confirmed_increases(self):
+        # Both falling, then only A rising, then both rising, then both falling.
+        self.write(self.a,[130,120,110,100,90,100,110,120,130,140,130,120,110])
+        self.write(self.b,[260,250,240,230,220,210,200,210,220,230,240,210,200])
+        stats=self.read_summary(run(*self.args,"--target-vol","1000"))
+        eq=rows(self.equity)[1:]
+        regime=[r["adaptive_regime"] for r in eq]
+        self.assertEqual(regime,["cash","cash","cash","cash","risk_off",
+                                 "risk_off","risk_on","risk_off","cash"])
+        for r in eq:
+            target={"cash":0,"risk_off":20,"risk_on":80}[r["adaptive_regime"]]
+            self.assertAlmostEqual(float(r["adaptive_band_target_risky_pct"]),target)
+            self.assertAlmostEqual(float(r["adaptive_vol_target_risky_pct"]),target)
+            self.assertAlmostEqual(float(r["gated_band_target_risky_pct"]),
+                                   80 if r["breadth_gate_open"]=="1" else 0)
+        self.assertEqual(stats["adaptive_band"]["full_cash_exits"],"2")
+        self.assertEqual(stats["adaptive_band"]["full_cash_entries"],"1")
+        for direction in ("up","down"):
+            k=direction+"_capture_pct"
+            self.assertAlmostEqual(float(stats["cash"][k]),0)
+            self.assertAlmostEqual(float(stats["risky_asset"][k]),100)
+            market=[float(r["risky_asset_nav"]) for r in rows(self.equity)]
+            for name in stats:
+                nav=[float(r[name+"_nav"]) for r in rows(self.equity)]
+                ids=[i for i in range(1,len(nav)) if
+                     (market[i]>market[i-1] if direction=="up" else market[i]<market[i-1])]
+                expected=100*sum(math.log(nav[i]/nav[i-1]) for i in ids)/sum(
+                    math.log(market[i]/market[i-1]) for i in ids)
+                self.assertAlmostEqual(float(stats[name][k]),expected,places=7)
+
+    def test_upper_threshold_validation_and_flat_capture(self):
+        self.write(self.a,[100]*8)
+        self.write(self.b,[200]*8)
+        stats=self.read_summary(run(*self.args))
+        for r in stats.values():
+            self.assertEqual(r["up_capture_pct"],"")
+            self.assertEqual(r["down_capture_pct"],"")
+        bad=subprocess.run(["./rebalancium","portfolio",*map(str,self.args),
+                            "--min-breadth","75","--risk-on-breadth","50"],
+                           capture_output=True)
+        self.assertEqual(bad.returncode,2)
+
     def test_covariance_cap_and_causality(self):
         prices=[100,110,105,130,100,140,110,150]
         self.write(self.a,prices)
@@ -118,7 +160,7 @@ class PortfolioTests(unittest.TestCase):
         for r in pair:
             self.assertAlmostEqual(float(r["correlation"]),1,places=9)
         for r in old[1:]:
-            for n in ("trend_vol","cash_exit","breadth_exit"):
+            for n in ("trend_vol","cash_exit","breadth_exit","adaptive_vol"):
                 self.assertLessEqual(float(r[n+"_forecast_vol_pct"]),12+1e-8)
         self.write(self.a,prices[:-1]+[999])
         run(*self.args,"--target-vol","12")

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.0 - 2026-12-23
+
+- Binary basket gate and adaptive cash/risk-off/risk-on basket strategies.
+- Separate market-breadth thresholds with confirmed risk increases and immediate reductions.
+- Optional covariance-based scaling for adaptive participation.
+- Conditional upside and downside capture metrics against the full-risk basket.
+- Reproducible 35-scenario multi-window study and deterministic parallel reports.
+- Adaptive transition, capture, validation and study regression tests.
+
 ## 0.9.0 - 2026-12-23
 
 - Multi-asset spot portfolios with one shared cash balance and exact common-close alignment.

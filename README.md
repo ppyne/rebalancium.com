@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.9.0 | **License:** BSD-3-Clause |
+**Version:** 0.10.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 Rebalancium is currently an offline research prototype. It does not connect
@@ -674,6 +674,9 @@ observed price ratios, with constant modeled cash APY and fees.
 | buy_hold | Equal initial risky sleeves and cash; no further trades. |
 | cash | 100% modeled cash. |
 | risky_asset | Equal initial risky sleeves summing to 100%; no further trades. |
+| gated_band | Entire equal-weight risky basket targets risk-on exposure when the breadth gate is open, otherwise cash; no volatility cap. |
+| adaptive_band | Entire equal-weight basket targets cash, risk-off or risk-on exposure according to confirmed market breadth; no volatility cap. |
+| adaptive_vol | Same three-regime basket, with covariance-based volatility scaling. |
 
 N is the number of assets. A bullish signal requires both price above its
 trailing SMA and positive trailing momentum. Signals, breadth and covariance
@@ -686,7 +689,39 @@ immediately on a failing check, and otherwise remains closed until
 sequence resets the counter. Default minimum breadth is 50%, reentry
 confirmation is two checks. A threshold of 100% requires all assets bullish.
 Unallocated budgets remain cash; no redistribution of bearish sleeve
-budgets to bullish assets. No leverage or short selling.
+budgets to bullish assets in the original per-asset strategies. No leverage
+or short selling.
+
+### Adaptive participation (0.10.0)
+
+The three new strategies separate the decision to hold a diversified
+risky basket from per-asset trend filtering. Default adaptive target
+budgets are:
+
+| Bullish breadth | Desired regime | Total risky target |
+|---|---|---|
+| Below 50% | cash | 0% |
+| At least 50% but below 75% | risk_off | 20% |
+| At least 75% | risk_on | 80% |
+
+The lower and upper thresholds are `--min-breadth` and
+`--risk-on-breadth`. The latter defaults to the greater of 75% and the
+lower threshold. With four assets, the defaults mean two bullish assets
+for partial exposure and at least three for full risk-on exposure.
+The two confirmation counters count consecutive checks satisfying each
+threshold independently. A reduction is immediate on a check; an
+increase requires `--confirm` qualifying checks. Recovery can go
+directly from cash to risk-on if the upper threshold is confirmed.
+If the upper threshold is not yet confirmed, the lower one can permit
+partial exposure first. The initial regime is risk-on for a nonzero
+initial weight (cash otherwise), and the first check reconciles targets
+to the observed state. The first check and adaptive regime transitions
+bypass the weight band, but not execution constraints.
+Within each regime the basket targets equal weights, including assets
+whose individual trend is bearish; only breadth determines its regime.
+`adaptive_vol` additionally scales that budget down when forecast
+volatility exceeds the target. These are experimental rules, not a
+guaranteed capital floor.
 
 ### Portfolio volatility estimate and execution
 
@@ -755,3 +790,60 @@ The rules were designed after viewing 2026 results, so neither the
 of this new research design. Use genuinely later, unexamined dates for
 confirmation without parameter tuning. These are historical simulations,
 not a transaction execution system.
+
+
+### Participation and cross-window sensitivity
+
+The summary adds `up_capture_pct` and `down_capture_pct`. For each
+observed interval, classify the direction of the 100%-risky buy-and-hold
+basket by its NAV change. For each direction independently, divide the
+sum of the strategy's net log NAV returns in those intervals by the
+sum of the benchmark's log NAV returns in the same intervals and
+multiply by 100. Flat benchmark intervals are excluded. Fees and cash
+yield are included in strategy returns. The risky benchmark captures
+100% in each observed direction; a value of 50% captures half the
+corresponding benchmark log return. Negative down capture indicates
+net gains during falling intervals. A missing direction is reported
+as blank. These are interval-conditional measures, not compounded
+returns or predictions. The equity report also includes the adaptive
+regime and new target exposure/forecast-volatility columns on checks.
+
+Run a predetermined 35-scenario sensitivity study over four named
+historical windows (140 simulator invocations, 1,400 strategy-window
+observations). Use `--profile baseline` for one scenario or
+`--profile axes` for 17. The full profile includes selected pairwise
+interactions (lower breadth/confirmation and risk-on budget/volatility
+target); it does not search the full Cartesian product or select a
+winner. All scenarios use a 55% initial risky weight, a 20% risk-off
+budget, 200-day SMA, 90-day momentum, 30-day covariance window, daily
+checks and 5 pp per-asset band, based on hourly common observations.
+The baseline models 10 bps plus $0.10 per successful leg, zero cash APY,
+and $1,000 initial capital. Sensitivity scenarios include cash APYs of
+2% and 4% (hypothetical yields, not risk-free rates).
+
+```sh
+python3 scripts/portfolio_study.py \
+  --asset BTC=data/downloads/BTCUSDT-1h-2021-01_2026-11.csv \
+  --asset ETH=data/downloads/ETHUSDT-1h-2021-01_2026-11.csv \
+  --asset BNB=data/downloads/BNBUSDT-1h-2021-01_2026-11.csv \
+  --asset SOL=data/downloads/SOLUSDT-1h-2021-01_2026-11.csv \
+  --window bear2022=2022-01-01T14:00:00Z,2023-01-01T00:00:00Z \
+  --window bull2023_24=2023-01-01T00:00:00Z,2025-01-01T00:00:00Z \
+  --window year2025=2025-01-01T00:00:00Z,2025-12-11T15:00:00Z \
+  --window bear2026=2026-01-01T00:00:00Z,2026-12-01T00:00:00Z \
+  --profile interactions --jobs 4 --output-dir reports/portfolio-study
+```
+
+All boundary timestamps must be exact common closes. Each window starts
+a fresh portfolio and includes prior quotes for signal warm-up.
+`detail.csv` contains absolute and relative results for each strategy,
+scenario and window; `windows.csv` summarizes scenario sensitivity
+within a window; `scenarios.csv` summarizes each scenario across windows.
+Counts of strict outperformance and lower drawdown use a small numerical
+tolerance, and cash comparisons always use the same modeled yield.
+Medians across unequal-length windows are descriptive, not compounded
+portfolio returns; scenarios and windows are not independent samples.
+The selected historical periods have already informed development.
+Do not treat them as independent out-of-sample validation or use them
+as proof of future profitability. Freeze rules before evaluation on
+unexamined data.
