@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 import unittest
 
+from scripts.signal_quality import passive_metrics
+
 
 def run(*args):
     return subprocess.check_output(["./rebalancium", "portfolio", *map(str, args)],
@@ -190,6 +192,30 @@ class PortfolioTests(unittest.TestCase):
         self.write(obs2,[3*p for p in rising[:-1]]+[999])
         run(*args,"--signal-universe","all")
         self.assertEqual(rows(self.equity),eq)
+        diag=self.root/"diagnostics.csv"
+        reduced=self.read_summary(run(*args,"--exclude-signal","C","--diagnostics",diag))
+        ablated=rows(self.equity)
+        self.assertEqual([r["timestamp"] for r in ablated],[r["timestamp"] for r in eq])
+        self.assertAlmostEqual(float(ablated[1]["bullish_breadth_pct"]),200/3,places=7)
+        self.assertEqual(ablated[1]["hysteresis_open"],"0")
+        self.assertEqual(float(reduced["hysteresis_vol"]["final_usd"]),1000)
+        self.assertEqual(reduced["buy_hold"],all_result["buy_hold"])
+        compact=rows(diag)
+        self.assertEqual([r["timestamp"] for r in compact],[r["timestamp"] for r in eq])
+        self.assertTrue(all(r["hysteresis_vol_exposed"]=="0" for r in compact))
+        self.assertEqual(float(compact[-1]["hysteresis_vol_nav"]),1000)
+        reference=passive_metrics([int(r["seconds"]) for r in compact],
+                                  [float(r["cash_nav"]) for r in compact],
+                                  [float(r["risky_asset_nav"]) for r in compact],.55)
+        for key in ("return_pct","max_drawdown_pct","realized_vol_pct","mean_risky_weight_pct"):
+            self.assertAlmostEqual(reference[key],float(reduced["buy_hold"][key]),places=7)
+
+        for extra in (("--exclude-signal","MISSING"),("--exclude-signal","C","--exclude-signal","C"),
+                      ("--signal-universe","held","--exclude-signal","C"),
+                      ("--diagnostics",obs1)):
+            rejected=subprocess.run(["./rebalancium","portfolio",*map(str,args),*map(str,extra)],
+                                    capture_output=True)
+            self.assertEqual(rejected.returncode,2)
         bad=subprocess.run(["./rebalancium","portfolio",*map(str,self.args),
                             "--observe",f"C={self.a}"],capture_output=True)
         self.assertEqual(bad.returncode,2)

@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.12.0 | **License:** BSD-3-Clause |
+**Version:** 0.13.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 Rebalancium is currently an offline research prototype. It does not connect
@@ -1037,3 +1037,101 @@ more observations can be run by passing additional `--observe` inputs,
 provided sufficient history exists at every boundary. Asset selection
 and historical windows are retrospective and correlated; neither the
 paired nor exposure-matched comparison is independent future validation.
+
+## Signal quality, calibrated passive controls and sensor ablation (0.13.0)
+
+The `signal_quality.py` study measures controller behavior against
+numerically calibrated buy-and-hold controls and against reduced sensor
+sets. It does not choose a trading strategy or fit a prediction model.
+
+The optional repeatable engine argument `--exclude-signal NAME` removes
+an active sensor from global breadth and strength calculations. Its
+prices remain in the common-calendar intersection, and held assets
+remain tradable. Individual held-asset trend signals and held-asset
+covariance are unchanged. Invalid, duplicate or inactive exclusions
+and exclusion of every sensor are rejected. The `--diagnostics FILE`
+option (requires controllers) records compact cash/risky benchmark NAVs,
+controller NAVs, actual nonzero holding flags, cumulative fees and trade
+counts at every observed close. All previous commands remain available.
+
+For each window, the study runs all sensors, held-only signals, and
+one-at-a-time removal of each sensor, including held assets. The two
+held assets and every extra observer remain aligned in each treatment.
+With 12 series this is 14 modes per window, 56 simulator runs over four
+windows and 224 cash-start controller observations. All modes use the
+same predeclared controller settings (75% entry, 50% exit, five entry
+confirmations, one exit confirmation, ordinary 30% volatility cap,
+20% strong trend, 50% upper cap). The usual 80/20 risk budgets, 24-close
+checks, 200-day SMA, 90-day momentum, 30-day covariance and modeled
+fees apply. The 75% threshold becomes a different integer quorum when
+sensor count changes; an ablation measures the combined effect of
+sensor removal and altered quorum, not an isolated causal contribution.
+
+### Calibrated passive comparisons
+
+For each common window, form the buy-and-hold basket from the C++ cash
+and full-risk benchmark NAV series. For initial risky fraction w:
+
+    passive_NAV(t,w) = (1-w)*cash_NAV(t) + w*risky_NAV(t)
+    passive_risky_weight(t,w) = w*risky_NAV(t)/passive_NAV(t,w)
+
+The initial allocation is fee-free, as for the original passive
+benchmarks. Compute elapsed-time-weighted exposure (preceding weight),
+centered annualized log-return volatility (same formula as C++), and
+sampled peak-to-trough drawdown. Evaluate 201 initial weights from
+0% to 100% in 0.5 pp steps (`--grid-intervals 200`), then refine near the
+closest grid point by interpolation and recompute its metrics on the
+actual NAV series. Independently match each controller's mean exposure,
+realized volatility and drawdown. The signed residual and flag for
+targets outside the sampled grid range are reported; volatility and
+drawdown are not assumed monotonic. This is a grid approximation, not
+an exact global optimization. Matching three metrics separately does
+not match them simultaneously, and the chosen passive weight uses
+future observations. It is an **ex-post diagnostic**, not a tradable
+selection rule or evidence of predictive skill.
+
+### Actual holding cycles
+
+A cycle starts on a zero-to-positive risky holding transition and ends
+when actual holdings return to zero. A nonclosed cycle is marked at the
+last observed close and excluded from closed-cycle win/loss counts.
+Returns use NAV at the close preceding entry (before entry fees)
+and at exit, including execution fees, price moves and cash accrual.
+Compare against the cash benchmark over exactly those boundaries.
+A closed cycle with negative relative-to-cash return is classified
+as losing; this is a proxy for unsuccessful entries, not a literal
+ground-truth false-signal label. Fees and trades are measured by
+differences of cumulative counters. Entry/exit duration uses actual
+elapsed seconds between execution closes.
+
+### Running the experiment
+
+Use the same four inputs as before for a quick first study, and optionally
+add eight more observation-only series for the 12-sensor experiment.
+Additional histories must cover warm-up and all evaluation boundaries.
+Never fill missing candles artificially; the exact shared calendar may
+shrink when more inputs are supplied. Do not compare two studies with
+different calendars as though they were paired.
+
+```sh
+python3 scripts/signal_quality.py \
+  --asset BTC=data/downloads/BTCUSDT-1h-2021-01_2026-11.csv \
+  --asset ETH=data/downloads/ETHUSDT-1h-2021-01_2026-11.csv \
+  --observe BNB=data/downloads/BNBUSDT-1h-2021-01_2026-11.csv \
+  --observe SOL=data/downloads/SOLUSDT-1h-2021-01_2026-11.csv \
+  --window bear2022=2022-01-01T14:00:00Z,2023-01-01T00:00:00Z \
+  --window bull2023_24=2023-01-01T00:00:00Z,2025-01-01T00:00:00Z \
+  --window year2025=2025-01-01T00:00:00Z,2025-12-11T15:00:00Z \
+  --window bear2026=2026-01-01T00:00:00Z,2026-12-01T00:00:00Z \
+  --jobs 4 --output-dir reports/signal-quality
+```
+
+Outputs: `detail.csv` (controller statistics), `calibrated.csv`
+(three distinct matched controls), `cycles.csv` (one row per actual
+cycle), `cycle_summary.csv` (closed-cycle statistics), and
+`sensor_contribution.csv` (all minus reduced-mode returns and
+drawdowns). Positive sensor return contribution favors the full
+observatory; negative drawdown contribution indicates lower drawdown
+with the full observatory. The previous historical windows and asset
+choices remain retrospective; these results require later unexamined
+validation.

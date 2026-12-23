@@ -261,7 +261,7 @@ def validate_assets(specs):
     return result
 
 
-def write_reports(destination, reports, protected):
+def write_reports(destination, reports, protected, empty_headers=None):
     # Stage complete files before replacing reports. Reject input aliases.
     destination.mkdir(parents=True, exist_ok=True)
     for name in reports:
@@ -272,7 +272,7 @@ def write_reports(destination, reports, protected):
     with tempfile.TemporaryDirectory(dir=destination) as tmp:
         for name, rows in reports.items():
             with (Path(tmp) / name).open("w", newline="", encoding="utf-8") as f:
-                writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+                writer = csv.DictWriter(f, fieldnames=list(rows[0]) if rows else (empty_headers or {})[name])
                 writer.writeheader()
                 writer.writerows(rows)
         for name in reports:

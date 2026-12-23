@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0 - 2026-12-23
+
+- Leave-one-sensor-out signal ablation without changing the observation calendar.
+- Compact controller diagnostics and actual net cash-relative holding cycles.
+- Numerically calibrated passive exposure, volatility and drawdown comparisons.
+- Parallel signal quality study for up to twelve observed series.
+- Deterministic calibration, cycle accounting and ablation tests.
+
 ## 0.12.0 - 2026-12-23
 
 - Separate tradable assets and observation-only market sensors on a shared calendar.
