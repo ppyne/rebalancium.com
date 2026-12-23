@@ -1,7 +1,7 @@
 CXX ?= g++
 CXXFLAGS ?= -O2 -Wall -Wextra -Wpedantic -std=c++17 -pthread
 
-rebalancium: src/main.cpp src/optimizer.hpp src/walkforward.hpp src/continuous.hpp src/regime.hpp src/risk_metrics.hpp
+rebalancium: src/main.cpp src/optimizer.hpp src/walkforward.hpp src/continuous.hpp src/regime.hpp src/risk_metrics.hpp src/portfolio.hpp
 	$(CXX) $(CXXFLAGS) -o $@ $<
 
 test: rebalancium

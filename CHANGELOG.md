@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0 - 2026-12-23
+
+- Multi-asset spot portfolios with one shared cash balance and exact common-close alignment.
+- Causal centered covariance estimate and portfolio-level volatility scaling.
+- Per-asset zero allocation exits and a breadth gate with confirmed reentry.
+- Equal-sleeve fixed-band, buy-and-hold, cash and full-risk benchmarks.
+- Actual all-cash durations, exits, entries, rejected legs, weights and correlation reports.
+- Deterministic execution, fee reconciliation, gap, covariance and defensive-state tests.
+
 ## 0.8.0 - 2026-12-23
 
 - Sampled annualized realized portfolio volatility and zero-target Sortino.

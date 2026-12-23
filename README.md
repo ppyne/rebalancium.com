@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.8.0 | **License:** BSD-3-Clause |
+**Version:** 0.9.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 Rebalancium is currently an offline research prototype. It does not connect
@@ -643,3 +643,115 @@ it is not a continuation of the earlier research portfolio.
 No future data is used for individual trading signals, but the research
 design was developed using the 2021–2025 history, so running an additional
 profile on those dates is not out-of-sample validation.
+
+
+## Shared-cash multi-asset portfolio and defensive exits
+
+The `portfolio` command simulates several spot assets inside each single
+portfolio with **one shared cash balance**. It accepts 2–12 labelled price
+CSVs. Every strategy starts with fresh capital, not one capital amount
+per asset. Assets are sorted by label for deterministic execution.
+The engine intersects exact UTC timestamps across every input; it reports
+unmatched closes and never forward-fills. Evaluation start/end must be
+common closes with sufficient prior common observations for the signal
+windows. Missing closes lengthen observation-based schedules and may hide
+intermediate prices and trading opportunities.
+
+### Strategies
+
+All mixed portfolios start with 55% total risky exposure split equally
+across the assets and 45% cash unless `--weight` is set. Initial funding
+and terminal holdings have no entry/liquidation charge (as in earlier
+research commands). All strategies then mark holdings to market using
+observed price ratios, with constant modeled cash APY and fees.
+
+| Strategy | Rule |
+|---|---|
+| trend_vol | Each bullish sleeve targets risk-on / N; each bearish sleeve targets risk-off / N, with a portfolio volatility cap. |
+| cash_exit | Same bullish targets, but a bearish sleeve targets zero. If all assets are bearish, the target is entirely cash. |
+| breadth_exit | Same zero-bearish rule, plus market breadth gate: close all risky sleeves when bullish participation falls below the threshold; reopen only after the specified number of consecutive qualifying checks. |
+| fixed_band | Equal risky sleeves within a fixed overall risky target, rebalanced by per-asset deviation. |
+| buy_hold | Equal initial risky sleeves and cash; no further trades. |
+| cash | 100% modeled cash. |
+| risky_asset | Equal initial risky sleeves summing to 100%; no further trades. |
+
+N is the number of assets. A bullish signal requires both price above its
+trailing SMA and positive trailing momentum. Signals, breadth and covariance
+use only the preceding common close and earlier data. The next observed
+close is the simulated execution price. A 24-observation step checks at
+the first quote after evaluation start and every 24 common quotes thereafter.
+The breadth gate starts open with the common initial allocation, closes
+immediately on a failing check, and otherwise remains closed until
+`--confirm` consecutive checks meet `--min-breadth`. A failed qualifying
+sequence resets the counter. Default minimum breadth is 50%, reentry
+confirmation is two checks. A threshold of 100% requires all assets bullish.
+Unallocated budgets remain cash; no redistribution of bearish sleeve
+budgets to bullish assets. No leverage or short selling.
+
+### Portfolio volatility estimate and execution
+
+On each check, compute the trailing annualized covariance matrix of
+log-price increments, with a drift per elapsed second removed from each
+asset (same centered time-normalized principle as portfolio risk metrics).
+With weight vector w and covariance C, estimated annual volatility is
+sqrt(w' C w). If it exceeds the target, scale every risky target by the
+same factor target_vol / estimated_vol. The signal is based on the risky
+assets only, treating cash as zero-volatility. This differs from the
+single-asset regime command's uncentered RMS volatility estimator.
+This is a soft target for the proposed weights, not a hard or guaranteed
+limit on actual exposure, realized volatility or drawdown.
+
+Rebalance when current actual per-asset portfolio weight differs from the
+target by at least the specified band in percentage points. A zero target
+with a positive holding or a positive target with a zero holding bypasses
+the band. All sales take place before purchases, in label order; each leg
+solves for its target against current total NAV net of that leg's fee.
+Purchases cannot spend more than actual cash available; no borrowing.
+Later fees and skipped/limited legs may leave actual weights different
+from targets. Fixed fees apply per successful asset leg. Minimum notional
+and maximum relative fee constraints are enforced; rejected legs are
+counted and may be attempted again on subsequent checks. A defensive
+exit is a zero **target**, not a guarantee of immediately reaching cash
+when execution constraints, missing quotes or price movement intervene.
+The simulated cash balance is not a claim that real stablecoins,
+custodians, lending protocols or blockchain networks are risk-free.
+
+### Example: four assets, one capital account
+
+```sh
+./rebalancium portfolio \
+  --asset BTC=data/downloads/BTCUSDT-1h-2021-01_2026-11.csv \
+  --asset ETH=data/downloads/ETHUSDT-1h-2021-01_2026-11.csv \
+  --asset BNB=data/downloads/BNBUSDT-1h-2021-01_2026-11.csv \
+  --asset SOL=data/downloads/SOLUSDT-1h-2021-01_2026-11.csv \
+  --start 2026-01-01T00:00:00Z --end 2026-12-01T00:00:00Z \
+  --capital 1000 --weight 55 --risk-on 80 --risk-off 20 \
+  --lookback 4800 --momentum 2160 --vol-window 720 --step 24 \
+  --target-vol 30 --band 5 --min-breadth 50 --confirm 2 \
+  --output reports/portfolio-2026.csv
+column -t -s ',' reports/portfolio-2026.csv
+```
+
+Create the output directory first if it does not exist. Optional reports:
+`--equity FILE` records portfolio NAVs, cash balances, actual risky and
+per-asset weights at every common close, plus signal timestamp, breadth,
+gate and proposed target exposures and volatility on check quotes.
+`--trades FILE` records every successful asset leg including the price,
+real cash balance, fee and NAV before/after; `--correlations FILE` reports
+centered annualized covariance (decimal-return units) and correlation on
+each check, with undefined zero-variance correlations blank.
+
+In addition to the prior risk measures, the summary reports actual
+`full_cash_time_pct` (elapsed seconds spent with exactly zero risky holdings,
+using the preceding observed post-trade state), `full_cash_exits` and
+`full_cash_entries` (actual transitions, excluding initial funding),
+and `rejected_legs`. The always-cash benchmark has 100% cash time and zero
+exits/reentries. Neither rejected trades nor the cash target are counted
+as successful full exits. The risk target does not prevent intrabar loss
+or gap risk.
+
+The rules were designed after viewing 2026 results, so neither the
+2022–2025 nor the 2026 portfolio experiment is an independent validation
+of this new research design. Use genuinely later, unexamined dates for
+confirmation without parameter tuning. These are historical simulations,
+not a transaction execution system.

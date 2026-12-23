@@ -129,7 +129,7 @@ Result simulate(const std::vector<Quote>& q, const Config& c,
     return r;
 }
 void usage() {
-    std::cout<<"Rebalancium 0.8.0\nUsage: rebalancium CSV [options]\n       rebalancium optimize CSV [options]\n       rebalancium walkforward CSV [options]\n       rebalancium regime CSV [options]\n"
+    std::cout<<"Rebalancium 0.9.0\nUsage: rebalancium CSV [options]\n       rebalancium optimize CSV [options]\n       rebalancium walkforward CSV [options]\n       rebalancium regime CSV [options]\n       rebalancium portfolio --asset NAME=CSV [options]\n"
       "  --capital N          Initial portfolio USD (default 1000)\n"
       "  --weight P           Risky asset target percent (50)\n"
       "  --fee-bps N          Variable cost, basis points of notional (10)\n"
@@ -203,6 +203,7 @@ Config parse(int argc,char** argv) {
 #include "optimizer.hpp"
 #include "walkforward.hpp"
 #include "regime.hpp"
+#include "portfolio.hpp"
 
 int main(int argc,char** argv) {
     try {
@@ -210,6 +211,7 @@ int main(int argc,char** argv) {
         if(std::string(argv[1])=="optimize") return optimize(argc,argv);
         if(std::string(argv[1])=="walkforward") return walkforward(argc,argv);
         if(std::string(argv[1])=="regime") return regime(argc,argv);
+        if(std::string(argv[1])=="portfolio") return portfolio(argc,argv);
         Config c=parse(argc,argv);
         auto q=read_csv(c.path);
         std::vector<Result> r;

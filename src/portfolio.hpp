@@ -1,0 +1,360 @@
+#pragma once
+#include <numeric>
+
+// A shared cash account, multiple spot holdings, and causal trend/volatility
+// decisions on exact common closes. No leverage, shorting, or forward fill.
+struct PortfolioConfig {
+    Config account;
+    std::vector<std::pair<std::string,std::string>> assets;
+    std::size_t lookback=4800,momentum=2160,volatility=720,confirm=2;
+    double risk_on=.8,risk_off=.2,target_vol=.30,band=.05,breadth=.5;
+    std::string start,end,equity,journal,correlations;
+    PortfolioConfig() { account.weight=.55; account.step=24; }
+};
+
+void portfolio_usage() {
+    std::cout<<"Usage: rebalancium portfolio --asset NAME=CSV --asset NAME=CSV [options]\n"
+      "  --asset NAME=CSV     Repeat for 2-12 assets; exact common closes\n"
+      "  --start DATE --end DATE   Evaluation boundaries (exact common closes)\n"
+      "  --lookback N --momentum N --vol-window N   Observation counts (4800,2160,720)\n"
+      "  --step N             Check interval (24)\n"
+      "  --weight P           Initial total risky exposure and fixed benchmark (55%)\n"
+      "  --risk-on P --risk-off P  Total sleeve budget factors (80%,20%)\n"
+      "  --target-vol P       Indicative covariance-based annual vol cap (30%)\n"
+      "  --band P             Actual per-asset weight deviation (5 pp); zero exits bypass it\n"
+      "  --min-breadth P      Minimum bullish asset fraction for breadth gate (50%)\n"
+      "  --confirm N          Consecutive qualifying checks to reopen gate (2)\n"
+      "  --capital N --fee-bps N --fixed-fee N --cash-apy P\n"
+      "  --min-trade N --max-cost-bps N\n"
+      "  --output FILE --equity FILE --trades FILE --correlations FILE\n";
+}
+
+PortfolioConfig parse_portfolio(int argc,char** argv) {
+    PortfolioConfig g;
+    auto& c=g.account;
+    for(int i=2;i<argc;++i) {
+        std::string k=argv[i];
+        if(++i>=argc) throw std::runtime_error("Missing value for "+k);
+        std::string v=argv[i];
+        if(k=="--asset") {
+            auto pos=v.find('=');
+            if(pos==std::string::npos || pos==0 || pos+1==v.size() ||
+               !std::regex_match(v.substr(0,pos),std::regex("[A-Za-z0-9_-]+")))
+                throw std::runtime_error("Expected --asset NAME=CSV");
+            auto name=v.substr(0,pos),path=v.substr(pos+1);
+            for(const auto& a:g.assets)
+                if(a.first==name || same_file(a.second,path))
+                    throw std::runtime_error("Duplicate portfolio asset or input");
+            g.assets.emplace_back(name,path);
+        } else if(k=="--lookback") g.lookback=positive_integer(v,1000000000);
+        else if(k=="--momentum") g.momentum=positive_integer(v,1000000000);
+        else if(k=="--vol-window") g.volatility=positive_integer(v,1000000000);
+        else if(k=="--step") c.step=positive_integer(v,1000000000);
+        else if(k=="--confirm") g.confirm=positive_integer(v,1000000000);
+        else if(k=="--weight") c.weight=number(v)/100;
+        else if(k=="--risk-on") g.risk_on=number(v)/100;
+        else if(k=="--risk-off") g.risk_off=number(v)/100;
+        else if(k=="--target-vol") g.target_vol=number(v)/100;
+        else if(k=="--band") g.band=number(v)/100;
+        else if(k=="--min-breadth") g.breadth=number(v)/100;
+        else if(k=="--start") g.start=v;
+        else if(k=="--end") g.end=v;
+        else if(k=="--output") c.output=v;
+        else if(k=="--equity") g.equity=v;
+        else if(k=="--trades") g.journal=v;
+        else if(k=="--correlations") g.correlations=v;
+        else if(k=="--capital") c.capital=number(v);
+        else if(k=="--fee-bps") c.fee=number(v)/10000;
+        else if(k=="--fixed-fee") c.fixed=number(v);
+        else if(k=="--cash-apy") c.apy=number(v)/100;
+        else if(k=="--min-trade") c.min_trade=number(v);
+        else if(k=="--max-cost-bps") c.max_cost=number(v)/10000;
+        else throw std::runtime_error("Unknown portfolio option: "+k);
+    }
+    if(g.assets.size()<2 || g.assets.size()>12 || c.capital<=0 || c.weight<0 || c.weight>1 ||
+       c.fee<0 || c.fee>=1 || c.fixed<0 || c.apy<=-1 || c.min_trade<0 || c.max_cost<0 ||
+       g.risk_off<0 || g.risk_on>1 || g.risk_off>=g.risk_on || g.target_vol<=0 ||
+       g.band<0 || g.band>=1 || g.breadth<=0 || g.breadth>1 || g.volatility<2)
+        throw std::runtime_error("Portfolio parameter out of range (requires 2-12 assets)");
+    std::sort(g.assets.begin(),g.assets.end());
+    std::vector<std::string> paths{c.output,g.equity,g.journal,g.correlations};
+    for(const auto& a:g.assets) paths.push_back(a.second);
+    for(std::size_t i=0;i<paths.size();++i)
+        for(std::size_t j=i+1;j<paths.size();++j)
+            if(same_file(paths[i],paths[j])) throw std::runtime_error("Input and report files must be distinct");
+    return g;
+}
+
+struct CommonQuote {
+    std::string date;
+    std::int64_t seconds;
+    std::vector<double> prices;
+};
+
+std::vector<CommonQuote> common_quotes(const PortfolioConfig& g) {
+    std::vector<std::vector<Quote>> raw;
+    for(const auto& a:g.assets) raw.push_back(read_csv(a.second));
+    std::vector<std::size_t> index(raw.size());
+    std::vector<CommonQuote> q;
+    for(const auto& first:raw.front()) {
+        bool all=true;
+        for(std::size_t j=1;j<raw.size();++j) {
+            while(index[j]<raw[j].size() && raw[j][index[j]].seconds<first.seconds) ++index[j];
+            if(index[j]==raw[j].size() || raw[j][index[j]].seconds!=first.seconds) all=false;
+        }
+        if(!all) continue;
+        CommonQuote row{first.date,first.seconds,{first.price}};
+        for(std::size_t j=1;j<raw.size();++j) row.prices.push_back(raw[j][index[j]].price);
+        q.push_back(std::move(row));
+    }
+    for(std::size_t j=0;j<raw.size();++j)
+        std::cerr<<g.assets[j].first<<": "<<q.size()<<" common closes, "
+                 <<raw[j].size()-q.size()<<" unmatched closes excluded\n";
+    return q;
+}
+
+// Centered time-normalized covariance of log increments on the preceding
+// observation window. Drift is estimated per elapsed second, then removed.
+std::vector<double> portfolio_covariance(const std::vector<CommonQuote>& q,
+        const std::vector<std::vector<double>>& logs,std::size_t k,std::size_t window) {
+    std::size_t n=q[k].prices.size();
+    std::vector<long double> sums(n),time_sums(n),products(n*n);
+    long double dt2=0,elapsed=q[k].seconds-q[k-window].seconds;
+    for(std::size_t i=k-window+1;i<=k;++i) {
+        auto dt=q[i].seconds-q[i-1].seconds;
+        dt2+=static_cast<long double>(dt)*dt;
+        for(std::size_t j=0;j<n;++j) {
+            sums[j]+=logs[i][j];
+            time_sums[j]+=static_cast<long double>(logs[i][j])*dt;
+            for(std::size_t z=0;z<=j;++z)
+                products[j*n+z]+=static_cast<long double>(logs[i][j])*logs[i][z];
+        }
+    }
+    std::vector<double> cov(n*n);
+    for(std::size_t j=0;j<n;++j)
+        for(std::size_t z=0;z<=j;++z) {
+            auto dj=sums[j]/elapsed,dz=sums[z]/elapsed;
+            auto v=(products[j*n+z]-dj*time_sums[z]-dz*time_sums[j]+dj*dz*dt2)
+                    *seconds_per_year/elapsed;
+            if(j==z) v=std::max(0.L,v);
+            cov[j*n+z]=cov[z*n+j]=static_cast<double>(v);
+        }
+    return cov;
+}
+
+double forecast_vol(const std::vector<double>& w,const std::vector<double>& cov) {
+    long double variance=0;
+    for(std::size_t j=0;j<w.size();++j)
+        for(std::size_t k=0;k<w.size();++k) variance+=w[j]*cov[j*w.size()+k]*w[k];
+    return std::sqrt(std::max(0.L,variance));
+}
+
+struct SharedPortfolio {
+    Ledger ledger;
+    RiskMetrics risk;
+    std::vector<double> positions;
+    std::int64_t cash_seconds=0;
+    std::size_t exits=0,entries=0,rejected=0;
+    SharedPortfolio(const std::string& name,double capital,double w,std::size_t n,std::int64_t t)
+        :ledger(name,capital,w),risk(t,capital,w),positions(n,capital*w/n) { sync(); }
+    void sync() { ledger.risky=std::accumulate(positions.begin(),positions.end(),0.); }
+    bool all_cash() const { return ledger.risky==0; }
+    void mark(const CommonQuote& prev,const CommonQuote& next,double apy) {
+        auto dt=next.seconds-prev.seconds;
+        if(all_cash()) cash_seconds+=dt;
+        for(std::size_t j=0;j<positions.size();++j) positions[j]*=next.prices[j]/prev.prices[j];
+        ledger.cash*=std::pow(1+apy,dt/seconds_per_year);
+        sync();
+        if(!std::isfinite(ledger.nav()) || ledger.nav()<=0) throw std::runtime_error("Invalid shared NAV");
+    }
+    void sample(std::int64_t time,bool was_cash) {
+        if(was_cash && !all_cash()) ++entries;
+        if(!was_cash && all_cash()) ++exits;
+        ledger.sample();
+        risk.observe(time,ledger.nav(),ledger.risky/ledger.nav());
+    }
+    // Individual leg targets use total pre-leg NAV and solve for fees.
+    // Sales precede purchases, never spend other risky assets as cash.
+    Trade trade(std::size_t j,double w,const Config& c) {
+        auto nav=ledger.nav();
+        double old=positions[j],deviation=old-w*nav;
+        bool sell=deviation>0;
+        if((w!=0 && std::abs(deviation)<=1e-12*nav) || (w==0 && old==0)) return {};
+        double notional=sell?(deviation+w*c.fixed)/(1-w*c.fee):
+                             (-deviation-w*c.fixed)/(1+w*c.fee);
+        if(sell) notional=std::min(old,notional);
+        else notional=std::min(notional,(ledger.cash-c.fixed)/(1+c.fee));
+        double fee=notional*c.fee+c.fixed;
+        double cash=ledger.cash+(sell?notional:-notional)-fee;
+        double holding=old+(sell?-notional:notional);
+        if(cash<0 && cash>=-1e-14*nav) cash=0;
+        if(notional<=0 || notional<c.min_trade || fee>=nav || fee/notional>c.max_cost ||
+           cash<0 || holding<0 || std::abs(holding/(nav-fee)-w)>=std::abs(deviation/nav)) {
+            ++rejected;
+            return {};
+        }
+        positions[j]=holding; ledger.cash=cash; sync();
+        ++ledger.trades; ledger.fees+=fee; ledger.turnover+=notional;
+        return {notional,fee,sell};
+    }
+};
+
+int portfolio(int argc,char** argv) {
+    if(argc==3 && std::string(argv[2])=="--help") { portfolio_usage(); return 0; }
+    auto g=parse_portfolio(argc,argv);
+    const auto& c=g.account;
+    auto q=common_quotes(g);
+    auto warmup=std::max({g.lookback,g.momentum,g.volatility})+1;
+    auto index=[&](const std::string& date) {
+        auto t=timestamp(date);
+        auto it=std::lower_bound(q.begin(),q.end(),t,
+                [](const CommonQuote& a,std::int64_t b){return a.seconds<b;});
+        if(it==q.end() || it->seconds!=t)
+            throw std::runtime_error("Evaluation date must match an exact common close: "+date);
+        return static_cast<std::size_t>(it-q.begin());
+    };
+    if(q.size()<2) throw std::runtime_error("Not enough common quotes");
+    auto start=g.start.empty()?warmup:index(g.start),last=g.end.empty()?q.size()-1:index(g.end);
+    if(start<warmup || start>=last) throw std::runtime_error("Not enough common warm-up or evaluation intervals");
+    auto n=g.assets.size();
+    std::vector<std::vector<double>> logs(last+1,std::vector<double>(n));
+    std::vector<std::vector<long double>> sums(n,std::vector<long double>(last+2));
+    for(std::size_t i=0;i<=last;++i)
+        for(std::size_t j=0;j<n;++j) {
+            sums[j][i+1]=sums[j][i]+q[i].prices[j];
+            if(i) logs[i][j]=std::log(q[i].prices[j])-std::log(q[i-1].prices[j]);
+        }
+    std::vector<SharedPortfolio> accounts;
+    for(const char* name:{"trend_vol","cash_exit","breadth_exit","fixed_band","buy_hold"})
+        accounts.emplace_back(name,c.capital,c.weight,n,q[start].seconds);
+    accounts.emplace_back("cash",c.capital,0,n,q[start].seconds);
+    accounts.emplace_back("risky_asset",c.capital,1,n,q[start].seconds);
+    auto equity=report_stream(g.equity),journal=report_stream(g.journal),correlations=report_stream(g.correlations);
+    if(equity.is_open()) {
+        equity<<"timestamp,signal_timestamp,bullish_breadth_pct,breadth_gate_open";
+        for(std::size_t j=0;j<3;++j) equity<<','<<accounts[j].ledger.name<<"_forecast_vol_pct";
+        for(std::size_t j=0;j<3;++j) equity<<','<<accounts[j].ledger.name<<"_target_risky_pct";
+        for(const auto& a:accounts) {
+            equity<<','<<a.ledger.name<<"_nav,"<<a.ledger.name<<"_cash,"<<a.ledger.name<<"_risky_pct";
+            for(const auto& asset:g.assets) equity<<','<<a.ledger.name<<'_'<<asset.first<<"_weight_pct";
+        }
+        equity<<'\n';
+    }
+    if(journal.is_open())
+        journal<<"timestamp,signal_timestamp,strategy,asset,side,price,notional,fee,asset_units_after,cash_after,nav_before,nav_after,target_weight_pct\n";
+    if(correlations.is_open())
+        correlations<<"timestamp,signal_timestamp,asset_a,asset_b,annual_covariance,correlation\n";
+    bool gate=true;
+    std::size_t confirmed=0;
+    double breadth=0;
+    std::vector<double> forecasts(3),target_totals(3);
+    auto record=[&](std::size_t i,bool check) {
+        if(!equity.is_open()) return;
+        equity<<q[i].date<<',';
+        if(check) {
+            equity<<q[i-1].date<<','<<100*breadth<<','<<gate;
+            for(double f:forecasts) equity<<','<<100*f;
+            for(double w:target_totals) equity<<','<<100*w;
+        } else equity<<",,,,,,,,";
+        for(auto& a:accounts) {
+            auto nav=a.ledger.nav();
+            equity<<','<<nav<<','<<a.ledger.cash<<','<<100*a.ledger.risky/nav;
+            for(double p:a.positions) equity<<','<<100*p/nav;
+        }
+        equity<<'\n';
+    };
+    record(start,false);
+    std::vector<double> fixed(n,c.weight/n);
+    for(std::size_t i=start+1;i<=last;++i) {
+        std::vector<bool> was_cash;
+        for(auto& a:accounts) { was_cash.push_back(a.all_cash()); a.mark(q[i-1],q[i],c.apy); }
+        bool check=(i-start-1)%c.step==0;
+        if(check) {
+            auto k=i-1;
+            auto cov=portfolio_covariance(q,logs,k,g.volatility);
+            std::vector<double> normal(n),exit(n);
+            std::size_t bullish=0;
+            for(std::size_t j=0;j<n;++j) {
+                auto sma=(sums[j][k+1]-sums[j][k+1-g.lookback])/g.lookback;
+                bool up=q[k].prices[j]>sma && q[k].prices[j]>q[k-g.momentum].prices[j];
+                if(up) ++bullish;
+                normal[j]=(up?g.risk_on:g.risk_off)/n;
+                exit[j]=up?g.risk_on/n:0;
+            }
+            breadth=static_cast<double>(bullish)/n;
+            if(breadth+1e-12<g.breadth) { gate=false; confirmed=0; }
+            else if(!gate && ++confirmed>=g.confirm) { gate=true; confirmed=0; }
+            auto capped=[&](std::vector<double> w) {
+                double v=forecast_vol(w,cov);
+                if(v>g.target_vol) for(auto& x:w) x*=g.target_vol/v;
+                return w;
+            };
+            std::vector<std::vector<double>> targets{capped(normal),capped(exit),
+                    gate?capped(exit):std::vector<double>(n),fixed};
+            for(std::size_t j=0;j<3;++j) {
+                forecasts[j]=forecast_vol(targets[j],cov);
+                target_totals[j]=std::accumulate(targets[j].begin(),targets[j].end(),0.);
+            }
+            if(correlations.is_open())
+                for(std::size_t j=0;j<n;++j) for(std::size_t z=j;z<n;++z) {
+                    double denom=std::sqrt(cov[j*n+j]*cov[z*n+z]);
+                    correlations<<q[i].date<<','<<q[k].date<<','<<g.assets[j].first<<','<<g.assets[z].first
+                                <<','<<cov[j*n+z]<<',';
+                    if(denom>1e-20) correlations<<std::clamp(cov[j*n+z]/denom,-1.,1.);
+                    correlations<<'\n';
+                }
+            for(std::size_t aidx=0;aidx<targets.size();++aidx) {
+                auto& a=accounts[aidx]; const auto& target=targets[aidx];
+                auto nav=a.ledger.nav();
+                std::vector<bool> selected(n);
+                for(std::size_t j=0;j<n;++j) {
+                    double actual=a.positions[j]/nav;
+                    selected[j]=(target[j]==0 && a.positions[j]>0) ||
+                        (target[j]>0 && a.positions[j]==0) ||
+                        std::abs(actual-target[j])+1e-12>=g.band;
+                }
+                // Recheck the side against current NAV after prior legs.
+                for(bool sell:{true,false}) for(std::size_t j=0;j<n;++j) {
+                    double before=a.ledger.nav(),deviation=a.positions[j]-target[j]*before;
+                    if(!selected[j] || (deviation>0)!=sell || deviation==0) continue;
+                    auto t=a.trade(j,target[j],c);
+                    if(journal.is_open() && t.amount>0)
+                        journal<<q[i].date<<','<<(aidx==3?q[i].date:q[k].date)<<','<<a.ledger.name<<','
+                               <<g.assets[j].first<<','<<(t.sell?"sell":"buy")<<','<<q[i].prices[j]<<','
+                               <<t.amount<<','<<t.fee<<','<<a.positions[j]/q[i].prices[j]<<','
+                               <<a.ledger.cash<<','<<before<<','<<a.ledger.nav()<<','<<100*target[j]<<'\n';
+                }
+            }
+        }
+        for(std::size_t j=0;j<accounts.size();++j) accounts[j].sample(q[i].seconds,was_cash[j]);
+        record(i,check);
+    }
+    for(auto* out:{&equity,&journal,&correlations})
+        if(out->is_open()) {out->flush(); if(!*out) throw std::runtime_error("Portfolio report write failed");}
+    double years=(q[last].seconds-q[start].seconds)/seconds_per_year;
+    auto summary=[&](std::ostream& out) {
+        out<<"strategy,start,end,assets,initial_usd,final_usd,return_pct,cagr_pct,max_drawdown_pct,calmar,"
+              "trades,turnover_usd,fees_usd,final_cash,final_risky_pct,full_cash_time_pct,full_cash_exits,full_cash_entries,rejected_legs,"
+              "realized_vol_pct,sortino_rf0,max_underwater_days,max_drawdown_recovery_days,mean_risky_weight_pct\n"
+           <<std::fixed<<std::setprecision(10);
+        for(const auto& a:accounts) {
+            const auto& l=a.ledger;
+            auto cagr=std::expm1(std::log(l.nav()/c.capital)/years)*100;
+            out<<l.name<<','<<q[start].date<<','<<q[last].date<<','<<n<<','<<c.capital<<','<<l.nav()
+               <<','<<100*(l.nav()/c.capital-1)<<',';
+            if(std::isfinite(cagr)) out<<cagr;
+            out<<','<<100*l.drawdown<<',';
+            if(l.drawdown>0 && std::isfinite(cagr) && std::isfinite(cagr/(100*l.drawdown)))
+                out<<cagr/(100*l.drawdown);
+            out<<','<<l.trades<<','<<l.turnover<<','<<l.fees<<','<<l.cash<<','<<100*l.risky/l.nav()
+               <<','<<100*a.cash_seconds/a.risk.elapsed()<<','<<a.exits<<','<<a.entries<<','<<a.rejected;
+            a.risk.print(out);
+            out<<'\n';
+        }
+    };
+    summary(std::cout);
+    write_report(c.output,summary);
+    std::cerr<<"Portfolio evaluation: "<<q[start].date<<" to "<<q[last].date
+             <<" | "<<last-start<<" common intervals | "<<n<<" assets\n";
+    return 0;
+}
