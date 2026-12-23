@@ -199,6 +199,11 @@ class PortfolioTests(unittest.TestCase):
         self.assertAlmostEqual(float(ablated[1]["bullish_breadth_pct"]),200/3,places=7)
         self.assertEqual(ablated[1]["hysteresis_open"],"0")
         self.assertEqual(float(reduced["hysteresis_vol"]["final_usd"]),1000)
+        fixed=self.read_summary(run(*args,"--exclude-signal","C",
+                                   "--entry-quorum","2","--exit-quorum","1"))
+        self.assertEqual(rows(self.equity)[1]["hysteresis_open"],"1")
+        self.assertNotEqual(float(fixed["hysteresis_vol"]["final_usd"]),1000)
+
         self.assertEqual(reduced["buy_hold"],all_result["buy_hold"])
         compact=rows(diag)
         self.assertEqual([r["timestamp"] for r in compact],[r["timestamp"] for r in eq])
@@ -219,6 +224,26 @@ class PortfolioTests(unittest.TestCase):
         bad=subprocess.run(["./rebalancium","portfolio",*map(str,self.args),
                             "--observe",f"C={self.a}"],capture_output=True)
         self.assertEqual(bad.returncode,2)
+
+    def test_signal_filters_are_causal(self):
+        prices=[100,110,120,105,130,110,140,130,150]
+        self.write(self.a,prices)
+        self.write(self.b,[2*p for p in prices])
+        args=[*self.args,"--controllers","1","--entry-confirm","1","--ma","ema",
+              "--momentum-filter","3"]
+        run(*args)
+        old=rows(self.equity)
+        self.write(self.a,prices[:-1]+[999])
+        run(*args)
+        new=rows(self.equity)
+        self.assertEqual(new[:-1],old[:-1])
+        for key in ("bullish_breadth_pct","trend_strength_pct","hysteresis_open"):
+            self.assertEqual(new[-1][key],old[-1][key])
+        for extra in (("--ma","bad"),("--entry-quorum","2"),
+                      ("--entry-quorum","3","--exit-quorum","1")):
+            result=subprocess.run(["./rebalancium","portfolio",*map(str,args),*extra],
+                                  capture_output=True)
+            self.assertEqual(result.returncode,2)
 
     def test_controller_hysteresis_and_cash_start(self):
         self.write(self.a,[80,90,100,110,120,130,120,110,120,130,140,150])

@@ -129,7 +129,7 @@ Result simulate(const std::vector<Quote>& q, const Config& c,
     return r;
 }
 void usage() {
-    std::cout<<"Rebalancium 0.13.0\nUsage: rebalancium CSV [options]\n       rebalancium optimize CSV [options]\n       rebalancium walkforward CSV [options]\n       rebalancium regime CSV [options]\n       rebalancium portfolio --asset NAME=CSV [options]\n"
+    std::cout<<"Rebalancium 0.14.0\nUsage: rebalancium CSV [options]\n       rebalancium optimize CSV [options]\n       rebalancium walkforward CSV [options]\n       rebalancium regime CSV [options]\n       rebalancium portfolio --asset NAME=CSV [options]\n"
       "  --capital N          Initial portfolio USD (default 1000)\n"
       "  --weight P           Risky asset target percent (50)\n"
       "  --fee-bps N          Variable cost, basis points of notional (10)\n"

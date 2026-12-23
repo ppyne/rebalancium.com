@@ -9,7 +9,9 @@ struct PortfolioConfig {
     std::size_t lookback=4800,momentum=2160,volatility=720,confirm=2;
     double risk_on=.8,risk_off=.2,target_vol=.30,band=.05,breadth=.5,on_breadth=-1;
     bool controllers=false,benchmarks=false,all_signals=true;
-    std::size_t entry_confirm=5,exit_confirm=1;
+    std::size_t entry_confirm=5,exit_confirm=1,momentum_filter=1;
+    bool exponential_ma=false;
+    int entry_quorum=-1,exit_quorum=-1;
     double entry_breadth=.75,exit_breadth=.50,strong_trend=.20,strong_vol=.50;
     std::vector<std::string> excluded_signals;
     std::string start,end,equity,journal,correlations,diagnostics;
@@ -36,6 +38,9 @@ void portfolio_usage() {
       "  --confirm N          Consecutive qualifying checks for risk increases (2)\n"
       "  --controllers 0|1   Enable four cash-start controller experiments (0)\n"
       "  --entry-breadth P --exit-breadth P   Controller thresholds (75%,50%)\n"
+      "  --ma sma|ema      Trend moving average (sma)\n"
+      "  --momentum-filter N  EMA span of lagged momentum (1 = raw)\n"
+      "  --entry-quorum N --exit-quorum N  Absolute hysteresis counts (both required)\n"
       "  --entry-confirm N --exit-confirm N  Controller confirmation counts (5,1)\n"
       "  --strong-trend P --strong-vol P     Full-strength gap (20%) and vol cap (50%)\n"
       "  --capital N --fee-bps N --fixed-fee N --cash-apy P\n"
@@ -94,6 +99,17 @@ PortfolioConfig parse_portfolio(int argc,char** argv) {
         else if(k=="--diagnostics") g.diagnostics=v;
         else if(k=="--entry-breadth") g.entry_breadth=number(v)/100;
         else if(k=="--exit-breadth") g.exit_breadth=number(v)/100;
+        else if(k=="--ma") {
+            if(v!="sma" && v!="ema") throw std::runtime_error("Expected --ma sma or ema");
+            g.exponential_ma=v=="ema";
+        }
+        else if(k=="--momentum-filter") g.momentum_filter=positive_integer(v,1000000000);
+        else if(k=="--entry-quorum" || k=="--exit-quorum") {
+            auto value=number(v);
+            if(value<0 || value>12 || std::floor(value)!=value)
+                throw std::runtime_error("Invalid absolute quorum");
+            (k=="--entry-quorum"?g.entry_quorum:g.exit_quorum)=static_cast<int>(value);
+        }
         else if(k=="--entry-confirm") g.entry_confirm=positive_integer(v,1000000000);
         else if(k=="--exit-confirm") g.exit_confirm=positive_integer(v,1000000000);
         else if(k=="--strong-trend") g.strong_trend=number(v)/100;
@@ -132,6 +148,13 @@ PortfolioConfig parse_portfolio(int argc,char** argv) {
         sensors.erase(it);
     }
     if(sensors.empty()) throw std::runtime_error("At least one signal sensor is required");
+    if(g.entry_quorum>=0 || g.exit_quorum>=0) {
+        if(!g.controllers || g.exit_quorum<0 || g.entry_quorum<=g.exit_quorum ||
+           g.entry_quorum>static_cast<int>(sensors.size()))
+            throw std::runtime_error("Absolute quorum requires both counts, 0 <= exit < entry <= active sensors");
+        g.entry_breadth=static_cast<double>(g.entry_quorum)/sensors.size();
+        g.exit_breadth=static_cast<double>(g.exit_quorum)/sensors.size();
+    }
     std::sort(g.assets.begin(),g.assets.end());
     std::sort(g.observers.begin(),g.observers.end());
     std::vector<std::string> paths{c.output,g.equity,g.journal,g.correlations,g.diagnostics};
@@ -342,6 +365,25 @@ int portfolio(int argc,char** argv) {
             sums[j][i+1]=sums[j][i]+q[i].prices[j];
             if(i && j<n) logs[i][j]=std::log(q[i].prices[j])-std::log(q[i-1].prices[j]);
         }
+    // Causal filters initialized from the earliest aligned quote (or first
+    // valid lagged return). Each observation is consumed exactly once.
+    std::vector<std::vector<long double>> ema,filtered_momentum;
+    if(g.exponential_ma) ema.assign(universe,std::vector<long double>(last+1));
+    if(g.momentum_filter>1) filtered_momentum.assign(universe,std::vector<long double>(last+1));
+    const long double ma_alpha=2.L/(g.lookback+1.L),momentum_alpha=2.L/(g.momentum_filter+1.L);
+    for(std::size_t j=0;j<universe;++j) {
+        if(g.exponential_ma) {
+            ema[j][0]=q[0].prices[j];
+            for(std::size_t i=1;i<=last;++i)
+                ema[j][i]=ema[j][i-1]+ma_alpha*(q[i].prices[j]-ema[j][i-1]);
+        }
+        if(g.momentum_filter>1)
+            for(std::size_t i=g.momentum;i<=last;++i) {
+                auto raw=static_cast<long double>(q[i].prices[j])/q[i-g.momentum].prices[j]-1;
+                filtered_momentum[j][i]=i==g.momentum?raw:
+                    filtered_momentum[j][i-1]+momentum_alpha*(raw-filtered_momentum[j][i-1]);
+            }
+    }
     std::vector<SharedPortfolio> accounts;
     for(const char* name:{"trend_vol","cash_exit","breadth_exit","fixed_band","buy_hold"})
         accounts.emplace_back(name,c.capital,c.weight,n,q[start].seconds);
@@ -375,7 +417,7 @@ int portfolio(int argc,char** argv) {
         diagnostics<<"timestamp,seconds,cash_nav,risky_asset_nav";
         for(std::size_t j=10;j<controller_end;++j) {
             const auto& name=accounts[j].ledger.name;
-            diagnostics<<','<<name<<"_nav,"<<name<<"_exposed,"<<name<<"_trades,"<<name<<"_fees";
+            diagnostics<<','<<name<<"_nav,"<<name<<"_exposed,"<<name<<"_trades,"<<name<<"_fees,"<<name<<"_risky_pct";
         }
         diagnostics<<'\n'<<std::setprecision(17);
     }
@@ -411,7 +453,8 @@ int portfolio(int argc,char** argv) {
             diagnostics<<q[i].date<<','<<q[i].seconds<<','<<accounts[5].ledger.nav()<<','<<accounts[6].ledger.nav();
             for(std::size_t j=10;j<controller_end;++j) {
                 const auto& a=accounts[j];
-                diagnostics<<','<<a.ledger.nav()<<','<<!a.all_cash()<<','<<a.ledger.trades<<','<<a.ledger.fees;
+                diagnostics<<','<<a.ledger.nav()<<','<<!a.all_cash()<<','<<a.ledger.trades<<','<<a.ledger.fees
+                           <<','<<100*a.ledger.risky/a.ledger.nav();
             }
             diagnostics<<'\n';
         }
@@ -456,10 +499,21 @@ int portfolio(int argc,char** argv) {
             strength=0;
             for(std::size_t j=0;j<universe;++j) {
                 auto sma=(sums[j][k+1]-sums[j][k+1-g.lookback])/g.lookback;
-                bool up=q[k].prices[j]>sma && q[k].prices[j]>q[k-g.momentum].prices[j];
+                auto average=g.exponential_ma?ema[j][k]:sma;
+                bool rising=g.momentum_filter==1?q[k].prices[j]>q[k-g.momentum].prices[j]:
+                                                 filtered_momentum[j][k]>0;
+                bool up=q[k].prices[j]>average && rising;
                 if(up) { ++bullish; if(j<n) ++held_bullish; if(active[j]) ++active_bullish; }
-                if(g.controllers && active[j])
-                    strength+=trend_strength(q[k].prices[j],sma,q[k-g.momentum].prices[j],g.strong_trend)/signal_count;
+                if(g.controllers && active[j]) {
+                    double score;
+                    if(g.momentum_filter==1)
+                        score=trend_strength(q[k].prices[j],average,q[k-g.momentum].prices[j],g.strong_trend);
+                    else {
+                        auto gap=std::min(q[k].prices[j]/average-1.L,filtered_momentum[j][k]);
+                        score=static_cast<double>(std::clamp(gap/g.strong_trend,0.L,1.L));
+                    }
+                    strength+=score/signal_count;
+                }
                 if(j<n) {
                     normal[j]=(up?g.risk_on:g.risk_off)/n;
                     exit[j]=up?g.risk_on/n:0;

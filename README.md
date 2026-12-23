@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.13.0 | **License:** BSD-3-Clause |
+**Version:** 0.14.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 Rebalancium is currently an offline research prototype. It does not connect
@@ -1135,3 +1135,115 @@ observatory; negative drawdown contribution indicates lower drawdown
 with the full observatory. The previous historical windows and asset
 choices remain retrospective; these results require later unexamined
 validation.
+
+## Signal processing and continuous evaluation (0.14.0)
+
+This release preserves the existing strategy engine and adds two causal
+filter options to the portfolio command:
+
+- `--ma sma|ema`: use the existing simple moving average or an
+  exponential moving average with alpha = 2/(lookback+1), seeded at
+  the first common quote.
+- `--momentum-filter N`: use raw lagged simple return (N=1), or an
+  exponential filter with alpha = 2/(N+1), seeded at the first valid
+  momentum observation. Both filters advance on common observations,
+  not wall-clock intervals.
+
+Signals still use the previous common close. Both moving-average
+and momentum conditions must be positive for a bullish signal.
+Filtered momentum also feeds trend strength when enabled. The
+volatility cap and execution model are unchanged. The EMA is not
+guaranteed to provide better or earlier decisions in every market.
+
+With `--controllers 1`, the optional pair `--entry-quorum N` and
+`--exit-quorum N` specifies **absolute** bullish sensor counts for
+hysteresis. Entry is inclusive at or above the entry count, exit is
+inclusive at or below the exit count, and confirmation counts remain
+unchanged. Both absolute counts must be supplied, with
+0 <= exit < entry <= active sensors. This affects the hysteresis
+controllers only, not the original adaptive breadth rule.
+
+### Continuous signal-processing study
+
+`scripts/signal_processing.py` runs the cash-start hysteresis
+controller on fixed, predeclared configurations. Two tradable series
+and 2–10 observation-only series are required. Observer input order
+determines the nested universes: held assets only, add the first
+observer, add the first two, then all available sensors. With 12
+series these have 2, 3, 4 and 12 active sensors. All series stay in
+the common calendar in all treatments. Four filter combinations are
+compared in each universe:
+
+| Moving average | Momentum |
+|---|---|
+| SMA | Raw |
+| EMA | Raw |
+| SMA | EMA, 168 common observations |
+| EMA | EMA, 168 common observations |
+
+The fixed reference parameters are the prior 200-day lookback,
+90-day momentum, 30-day covariance, 24-close checks, 75% entry and
+50% exit breadth, five entry confirmations, one exit confirmation,
+80% risk-on budget and 30% target volatility. Initial capital is
+$1,000, zero cash APY, 10 bps plus $0.10 per successful leg.
+
+Additionally, remove each sensor individually from the full
+SMA/raw universe with both proportional and fixed absolute quorums.
+With 12 sensors, the full and fixed-quorum ablated experiments use
+9 bullish votes for entry and at most 6 for exit. The proportional
+11-sensor experiment uses 9 and 5, respectively. Fixed counts do not
+make ablation a causal attribution: fewer sensors still changes
+possible combinations and effective proportions. These are matched
+sensitivity diagnostics.
+
+There are 40 continuous paths for twelve series: 16 filter candidates
+and 24 ablations. None is reset between evaluation boundaries.
+`continuous.csv` includes a 20% initial-risk passive comparator and
+a descriptive volatility-matched passive return, calibrated as in
+0.13.0; `segments.csv` partitions the same actual paths into intervals.
+The passive comparator also remains continuous. Its boundary NAV is
+used for each subperiod; it is not refilled or rebalanced.
+
+`walkforward.csv` selects a filter candidate by the preceding segment's
+return minus maximum drawdown (percentage points), then evaluates the
+same candidate's already-running path in the next segment. No ablation
+participates in selection. It is a chronological selection **diagnostic**,
+not the return of a switchable portfolio: no costs or holdings migration
+between candidate paths are modeled. Never compound those selected
+subperiod returns as though they belonged to one executable portfolio.
+Even the chronological test dates have informed previous research;
+independent future validation remains necessary.
+
+`quorum.csv` compares proportional and fixed-quorum ablations against the
+same full continuous path; `quorum_effect_pp` is fixed minus proportional
+return for the reduced observation set.
+
+Example (all inputs must already be downloaded):
+
+```sh
+python3 scripts/signal_processing.py \
+  --asset BTC=data/downloads/BTCUSDT-1h-2021-01_2026-11.csv \
+  --asset ETH=data/downloads/ETHUSDT-1h-2021-01_2026-11.csv \
+  --observe BNB=data/downloads/BNBUSDT-1h-2021-01_2026-11.csv \
+  --observe SOL=data/downloads/SOLUSDT-1h-2021-01_2026-11.csv \
+  --observe XRP=data/downloads/XRPUSDT-1h-2021-01_2026-11.csv \
+  --observe ADA=data/downloads/ADAUSDT-1h-2021-01_2026-11.csv \
+  --observe DOGE=data/downloads/DOGEUSDT-1h-2021-01_2026-11.csv \
+  --observe AVAX=data/downloads/AVAXUSDT-1h-2021-01_2026-11.csv \
+  --observe LINK=data/downloads/LINKUSDT-1h-2021-01_2026-11.csv \
+  --observe DOT=data/downloads/DOTUSDT-1h-2021-01_2026-11.csv \
+  --observe LTC=data/downloads/LTCUSDT-1h-2021-01_2026-11.csv \
+  --observe UNI=data/downloads/UNIUSDT-1h-2021-01_2026-11.csv \
+  --boundary 2022-01-01T14:00:00Z \
+  --boundary 2023-01-01T00:00:00Z \
+  --boundary 2024-01-01T00:00:00Z \
+  --boundary 2025-01-01T00:00:00Z \
+  --boundary 2026-01-01T00:00:00Z \
+  --boundary 2026-12-01T00:00:00Z \
+  --jobs 4 --output-dir reports/signal-processing
+```
+
+All boundary timestamps must match exact common closes. The script
+checks that the benchmark series and the common calendar are identical
+across treatments and reconciles the continuous metrics against the
+C++ simulator. It prints no recommendation for real execution.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.0 - 2026-12-23
+
+- Optional causal EMA trend and smoothed momentum filters.
+- Absolute entry and exit quorums for matched sensor ablation.
+- Continuous nested-universe study without annual portfolio resets.
+- Chronological prior-period filter selection diagnostics and passive controls.
+- Filter causality, quorum, continuous metrics and selection tests.
+
 ## 0.13.0 - 2026-12-23
 
 - Leave-one-sensor-out signal ablation without changing the observation calendar.

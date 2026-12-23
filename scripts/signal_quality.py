@@ -120,7 +120,7 @@ def cycle_summary(window,mode,strategy,cycles):
                 total_cycle_fees_usd=sum(r["fees_usd"] for r in cycles))
 
 
-def run_case(args,assets,observers,dates,mode,omitted,diagnostics):
+def run_case(args,assets,observers,dates,mode,omitted,diagnostics,extra_options=()):
     cmd=[str(args.binary),"portfolio"]
     for flag,items in (("--asset",assets),("--observe",observers)):
         for name,path in items.items():
@@ -139,6 +139,7 @@ def run_case(args,assets,observers,dates,mode,omitted,diagnostics):
                 "--diagnostics",str(diagnostics)])
     if omitted is not None:
         cmd.extend(["--exclude-signal",omitted])
+    cmd.extend(extra_options)
     cp=subprocess.run(cmd,capture_output=True,text=True)
     if cp.returncode:
         raise RuntimeError(f"{mode}/{dates}: {cp.stderr.strip()}")
