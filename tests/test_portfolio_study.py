@@ -5,12 +5,12 @@ import subprocess
 import tempfile
 import unittest
 
-from scripts.portfolio_study import scenarios, windows, STRATEGIES, CONTROLLER_STRATEGIES
+from scripts.portfolio_study import scenarios, windows, STRATEGIES, CONTROLLER_STRATEGIES, OBSERVATORY_STRATEGIES
 
 
 class PortfolioStudyTests(unittest.TestCase):
     def test_scenario_plan(self):
-        for profile, count in (("baseline", 1), ("axes", 17), ("interactions", 35), ("controller-baseline", 1), ("controllers", 35)):
+        for profile, count in (("baseline", 1), ("axes", 17), ("interactions", 35), ("controller-baseline", 1), ("controllers", 35), ("observatory", 14)):
             plan = scenarios(profile)
             self.assertEqual(len(plan), count)
             self.assertEqual(len({p for _, p in plan}), count)
@@ -78,6 +78,35 @@ class PortfolioStudyTests(unittest.TestCase):
                 summary=list(csv.DictReader(f))
             self.assertEqual(len(summary),14)
             self.assertTrue(all(r["entry_breadth"]=="75" for r in summary))
+            observer=root/"C.csv"
+            with observer.open("w") as f:
+                f.write("timestamp,price\n")
+                for i in range(4900):
+                    f.write(f"{date(i)},{100+i*.01+(i%13)*3}\n")
+            cmd[-1]="observatory"
+            cmd.extend(["--observe",f"C={observer}"])
+            for workers in (1,4):
+                completed=subprocess.run(cmd+["--jobs",str(workers),"--output-dir",
+                    str(root/("obs"+str(workers)))],text=True,capture_output=True)
+                self.assertEqual(completed.returncode,0,completed.stderr)
+            for name in ("detail.csv","windows.csv","scenarios.csv","paired.csv","matched.csv"):
+                self.assertEqual((root/"obs1"/name).read_bytes(),(root/"obs4"/name).read_bytes())
+            with (root/"obs1"/"detail.csv").open() as f:
+                detail=list(csv.DictReader(f))
+            self.assertEqual(len(detail),14*2*22)
+            self.assertEqual(tuple(r["strategy"] for r in detail[:22]),OBSERVATORY_STRATEGIES)
+            self.assertTrue(all(r["signal_assets"]==("3" if r["signal_universe"]=="all" else "2")
+                                for r in detail))
+            with (root/"obs1"/"paired.csv").open() as f:
+                pairs=list(csv.DictReader(f))
+            self.assertEqual(len(pairs),7*2*22)
+            self.assertTrue(all(float(r["delta_return_pp"])==0 for r in pairs
+                                if r["strategy"].startswith(("hold_","band_"))))
+            with (root/"obs1"/"matched.csv").open() as f:
+                matched=list(csv.DictReader(f))
+            self.assertEqual(len(matched),14*2*4*2)
+            self.assertTrue(all((r["benchmark"]=="cash" or r["benchmark"].startswith(("hold_","band_"))) for r in matched))
+
 
 
 

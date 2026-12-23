@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.11.0 | **License:** BSD-3-Clause |
+**Version:** 0.12.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 Rebalancium is currently an offline research prototype. It does not connect
@@ -946,3 +946,94 @@ windows have already informed development; their results are research
 diagnostics, not independent validation. Some parameter combinations
 are behaviorally identical for discrete breadth or for strategies that
 do not use those parameters. Counts do not establish probabilities.
+
+## Market observatory and exposure controls (0.12.0)
+
+The portfolio command now distinguishes tradable assets (`--asset`) from
+additional observation-only series (`--observe`). The signal universe is
+the union of both sets by default (`--signal-universe all`); use
+`--signal-universe held` to calculate market signals solely from the
+tradable set while retaining the same aligned calendar. A total of 2–12
+tradable assets and at most 12 series in all are supported. Names and
+input files must remain unique across both sets.
+
+All series are aligned to the exact common closes, including observers
+in held-only mode. Thus both treatments exclude the same missing closes.
+Observations are never forward-filled. The warm-up and trade scheduling
+remain observation-based. Adding a series may change the common calendar
+relative to an older run; compare paired results, not unmatched runs.
+
+Global breadth and trend strength use the selected signal universe.
+Individual tradable sleeve signals still use the corresponding tradable
+asset's price. Covariance, proposed positions, trade journal, NAV,
+fees and the full-risk benchmark use **only tradable assets**.
+Observation-only series can never be bought or sold. Extra equity
+diagnostics identify held-only breadth and all-series breadth at each
+decision. The earlier default portfolio output, strategies and studies
+are retained when the new options are not used.
+
+### Exposure controls
+
+Enable `--benchmarks 1` to append eight controls:
+
+- `hold_10`, `hold_20`, `hold_30`, `hold_40`: buy-and-hold with
+  the stated initial risky allocation, split equally among tradable assets.
+- `band_10`, `band_20`, `band_30`, `band_40`: the same initial
+  allocations and fixed risk targets, with the existing per-asset band,
+  check cadence and execution fees.
+
+These are not constant realized exposures; weights drift between trades.
+Like the existing passive benchmarks, initial holdings are funded without
+an entry fee, whereas the cash-start controllers pay fees on entry.
+The 5 pp band is applied per asset, including for low allocations.
+Cash carries the same modeled yield as the simulated controller. None
+of these benchmarks constitutes a claim of a risk-free real investment.
+
+### Paired observatory study
+
+Run the new `observatory` profile using at least one observer. Seven
+predefined controller designs are run in both held-only and all-series
+signal modes: baseline, one entry confirmation, 25% exit threshold,
+25% exit with one entry confirmation, 100% entry, 50% entry with 25%
+exit, and two exit confirmations. All other settings are inherited from
+the controller baseline. This yields 14 configurations, 56 simulator
+runs over four evaluation windows, and 1,232 strategy observations
+(22 strategies per run). This is a fixed research design, not an
+optimization.
+
+Start with the four time series already used in the previous studies,
+holding BTC and ETH and treating BNB and SOL as additional sensors:
+
+```sh
+python3 scripts/portfolio_study.py \
+  --asset BTC=data/downloads/BTCUSDT-1h-2021-01_2026-11.csv \
+  --asset ETH=data/downloads/ETHUSDT-1h-2021-01_2026-11.csv \
+  --observe BNB=data/downloads/BNBUSDT-1h-2021-01_2026-11.csv \
+  --observe SOL=data/downloads/SOLUSDT-1h-2021-01_2026-11.csv \
+  --window bear2022=2022-01-01T14:00:00Z,2023-01-01T00:00:00Z \
+  --window bull2023_24=2023-01-01T00:00:00Z,2025-01-01T00:00:00Z \
+  --window year2025=2025-01-01T00:00:00Z,2025-12-11T15:00:00Z \
+  --window bear2026=2026-01-01T00:00:00Z,2026-12-01T00:00:00Z \
+  --profile observatory --jobs 4 --output-dir reports/observatory
+```
+
+Besides the usual three reports, the profile generates:
+
+- `paired.csv`: same-design, same-window and same-held-basket difference
+  between held-only and all-series signals. Positive return delta favors
+  the larger signal universe; negative drawdown delta indicates reduced
+  drawdown. Independent controls must agree exactly in both treatments.
+- `matched.csv`: for each cash-start controller and each control family
+  (buy-hold and band), the nearest mean realized risky exposure among
+  the four low-exposure controls and cash, with return and drawdown
+  differences and the actual remaining exposure gap.
+
+Nearest-exposure matching is an **ex-post diagnostic**, not a tradable
+selection rule or exact risk match: different exposures through time,
+volatility, fees and path dependence still matter. A large exposure gap
+makes the comparison weak. The existing `buy_hold` and `fixed_band`
+rows remain the 55% initial-exposure comparators. A later study with
+more observations can be run by passing additional `--observe` inputs,
+provided sufficient history exists at every boundary. Asset selection
+and historical windows are retrospective and correlated; neither the
+paired nor exposure-matched comparison is independent future validation.

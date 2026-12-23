@@ -148,6 +148,52 @@ class PortfolioTests(unittest.TestCase):
                            capture_output=True)
         self.assertEqual(bad.returncode,2)
 
+    def test_observatory_signal_only_and_low_exposure_controls(self):
+        rising=[80,90,100,110,120,130,140,150]
+        falling=[160,150,140,130,120,110,100,90]
+        self.write(self.a,rising)
+        self.write(self.b,falling)
+        obs1,obs2=self.root/"c.csv",self.root/"d.csv"
+        self.write(obs1,[2*p for p in rising],omit=(5,))
+        self.write(obs2,[3*p for p in rising])
+        args=[*self.args,"--controllers","1","--benchmarks","1","--entry-confirm","1",
+              "--observe",f"C={obs1}","--observe",f"D={obs2}"]
+        held=self.read_summary(run(*args,"--signal-universe","held"))
+        old=rows(self.equity)
+        cov=rows(self.corr)
+        all_result=self.read_summary(run(*args,"--signal-universe","all"))
+        eq=rows(self.equity)
+        self.assertEqual(len(eq),4)
+        self.assertEqual([r["timestamp"] for r in eq],[r["timestamp"] for r in old])
+        self.assertEqual(cov,rows(self.corr))
+        self.assertTrue(all(r["asset_a"] in ("A","B") and r["asset_b"] in ("A","B") for r in cov))
+        self.assertEqual(float(eq[1]["held_breadth_pct"]),50)
+        self.assertEqual(float(eq[1]["observatory_breadth_pct"]),75)
+        self.assertEqual(eq[1]["hysteresis_open"],"1")
+        self.assertEqual(old[1]["hysteresis_open"],"0")
+        self.assertGreater(float(eq[1]["hysteresis_vol_risky_pct"]),0)
+        self.assertEqual(float(held["hysteresis_vol"]["final_usd"]),1000)
+        for p in (10,20,30,40):
+            for kind in ("hold","band"):
+                name=f"{kind}_{p}"
+                self.assertEqual(all_result[name],held[name])
+                self.assertAlmostEqual(float(eq[0][name+"_risky_pct"]),p)
+            self.assertAlmostEqual(float(all_result[f"hold_{p}"]["final_usd"]),
+                                   1000*(1-p/100+p/200*(150/110+90/130)),places=7)
+            self.assertEqual(int(all_result[f"hold_{p}"]["trades"]),0)
+        journal=rows(self.trades)
+        self.assertTrue(all(r["asset"] in ("A","B") for r in journal))
+        self.assertTrue(all("C_weight_pct" not in k and "D_weight_pct" not in k for k in eq[0]))
+        self.assertNotIn(None,eq[0])
+        self.assertTrue(all(v is not None for v in eq[0].values()))
+        # Observer future prices cannot change the prior signals or histories.
+        self.write(obs2,[3*p for p in rising[:-1]]+[999])
+        run(*args,"--signal-universe","all")
+        self.assertEqual(rows(self.equity),eq)
+        bad=subprocess.run(["./rebalancium","portfolio",*map(str,self.args),
+                            "--observe",f"C={self.a}"],capture_output=True)
+        self.assertEqual(bad.returncode,2)
+
     def test_controller_hysteresis_and_cash_start(self):
         self.write(self.a,[80,90,100,110,120,130,120,110,120,130,140,150])
         self.write(self.b,[80,90,100,110,120,110,100,90,100,110,120,130])

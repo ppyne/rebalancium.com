@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0 - 2026-12-23
+
+- Separate tradable assets and observation-only market sensors on a shared calendar.
+- Paired held-only and all-series breadth/strength experiments.
+- Eight low-exposure buy-hold and fixed-band controls.
+- Paired return/drawdown and descriptive nearest-exposure comparison reports.
+- Test observer causality, execution isolation, calendar alignment and parallel determinism.
+
 ## 0.11.0 - 2026-12-23
 
 - Opt-in cash-start adaptive comparator and three hysteresis controllers.

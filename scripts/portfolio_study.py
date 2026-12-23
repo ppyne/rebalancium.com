@@ -42,6 +42,11 @@ class ControllerParameters(Parameters):
     strong_vol: int = 50
 
 
+@dataclass(frozen=True)
+class ObservatoryParameters(ControllerParameters):
+    signal_universe: str = "held"
+
+
 BASE = Parameters()
 CONTROLLER_BASE = ControllerParameters()
 CONTROLLER_AXES = {
@@ -70,6 +75,9 @@ STRATEGIES = ("trend_vol", "cash_exit", "breadth_exit", "fixed_band", "buy_hold"
               "cash", "risky_asset", "gated_band", "adaptive_band", "adaptive_vol")
 CONTROLLER_STRATEGIES = STRATEGIES + ("adaptive_vol_cash", "hysteresis_vol",
                                      "strength_vol", "strength_adaptive")
+LOW_EXPOSURE_STRATEGIES = tuple(f"{kind}_{weight}" for weight in (10,20,30,40)
+                                for kind in ("hold","band"))
+OBSERVATORY_STRATEGIES = CONTROLLER_STRATEGIES + LOW_EXPOSURE_STRATEGIES
 METRICS = ("final_usd", "return_pct", "cagr_pct", "max_drawdown_pct", "calmar",
            "trades", "fees_usd", "turnover_usd", "final_risky_pct", "full_cash_time_pct",
            "full_cash_exits", "full_cash_entries", "rejected_legs", "realized_vol_pct",
@@ -80,6 +88,18 @@ OPTIONAL = {"cagr_pct", "calmar", "sortino_rf0", "max_drawdown_recovery_days",
 
 
 def scenarios(profile):
+    if profile == "observatory":
+        designs = [
+            ("baseline", {}),
+            ("entry_confirm_1", {"entry_confirm":1}),
+            ("exit_breadth_25", {"exit_breadth":25}),
+            ("exit_breadth_25__entry_confirm_1", {"exit_breadth":25,"entry_confirm":1}),
+            ("entry_breadth_100", {"entry_breadth":100}),
+            ("entry_breadth_50__exit_breadth_25", {"entry_breadth":50,"exit_breadth":25}),
+            ("exit_confirm_2", {"exit_confirm":2}),
+        ]
+        return [(f"{mode}__{name}",replace(ObservatoryParameters(),signal_universe=mode,**changes))
+                for name,changes in designs for mode in ("held","all")]
     if profile in ("controller-baseline", "controllers"):
         result = [("baseline", CONTROLLER_BASE)]
         seen = {CONTROLLER_BASE}
@@ -147,11 +167,17 @@ def evaluate(binary, assets, window, dates, scenario, p, args):
         for key in ("entry_breadth", "exit_breadth", "entry_confirm", "exit_confirm",
                     "strong_trend", "strong_vol"):
             cmd.extend(["--" + key.replace("_", "-"), str(getattr(p, key))])
+    observatory=isinstance(p, ObservatoryParameters)
+    if observatory:
+        cmd.extend(["--benchmarks","1","--signal-universe",p.signal_universe])
+        for name,path in args.observe_assets.items():
+            cmd.extend(["--observe",f"{name}={path}"])
     completed = subprocess.run(cmd, capture_output=True, text=True)
     if completed.returncode:
         raise RuntimeError(f"{scenario}/{window}: {completed.stderr.strip()}")
     raw = list(csv.DictReader(completed.stdout.splitlines()))
-    if tuple(r["strategy"] for r in raw)!=(CONTROLLER_STRATEGIES if controllers else STRATEGIES):
+    expected=OBSERVATORY_STRATEGIES if observatory else CONTROLLER_STRATEGIES if controllers else STRATEGIES
+    if tuple(r["strategy"] for r in raw)!=expected:
         raise RuntimeError("Unexpected portfolio strategy list")
     by_name = {r["strategy"]:r for r in raw}
     hold = float(by_name["buy_hold"]["return_pct"])
@@ -168,7 +194,9 @@ def evaluate(binary, assets, window, dates, scenario, p, args):
         result.append(dict(window=window,scenario=scenario,strategy=r["strategy"],
                            start=r["start"],end=r["end"],assets=len(assets),
                            capital_usd=args.capital,fee_bps=args.fee_bps,fixed_fee_usd=args.fixed_fee,
-                           **asdict(p),**m,
+                           **({"observed_assets":len(assets)+len(args.observe_assets),
+                               "signal_assets":len(assets)+(len(args.observe_assets) if p.signal_universe=="all" else 0)}
+                              if observatory else {}),**asdict(p),**m,
                            excess_hold_pp=m["return_pct"]-hold,
                            excess_cash_pp=m["return_pct"]-cash,
                            excess_risky_pp=m["return_pct"]-risky,
@@ -207,16 +235,61 @@ def reports(details):
     window_rows = [dict(window=w,strategy=s,**summarize(rs))
                    for (w,s),rs in by_window.items()]
     scenario_rows = [dict(scenario=c,strategy=s,
-                          **{k:rs[0][k] for k in asdict(CONTROLLER_BASE if "entry_breadth" in rs[0] else BASE)},**summarize(rs))
+                          **{k:rs[0][k] for k in asdict(ObservatoryParameters() if "signal_universe" in rs[0]
+                                         else CONTROLLER_BASE if "entry_breadth" in rs[0] else BASE)},
+                          **summarize(rs))
                      for (c,s),rs in by_scenario.items()]
-    return {"detail.csv":details,"windows.csv":window_rows,"scenarios.csv":scenario_rows}
+    output={"detail.csv":details,"windows.csv":window_rows,"scenarios.csv":scenario_rows}
+    if "signal_universe" in details[0]:
+        output.update(observatory_reports(details))
+    return output
+
+
+def observatory_reports(details):
+    grouped={}
+    for r in details:
+        grouped.setdefault((r["window"],r["scenario"]),{})[r["strategy"]]=r
+    pairs=[]
+    matched=[]
+    for (window,scenario),group in grouped.items():
+        mode,design=scenario.split("__",1)
+        if mode=="held":
+            other=grouped[(window,"all__"+design)]
+            for strategy,held in group.items():
+                all_row=other[strategy]
+                if strategy in LOW_EXPOSURE_STRATEGIES+("buy_hold","fixed_band","cash","risky_asset"):
+                    if any(held[k]!=all_row[k] for k in METRICS):
+                        raise RuntimeError(f"Unmatched passive controls: {window}/{design}/{strategy}")
+                pairs.append(dict(window=window,design=design,strategy=strategy,
+                                  held_return_pct=held["return_pct"],all_return_pct=all_row["return_pct"],
+                                  delta_return_pp=all_row["return_pct"]-held["return_pct"],
+                                  held_drawdown_pct=held["max_drawdown_pct"],all_drawdown_pct=all_row["max_drawdown_pct"],
+                                  delta_drawdown_pp=all_row["max_drawdown_pct"]-held["max_drawdown_pct"],
+                                  held_mean_risky_pct=held["mean_risky_weight_pct"],
+                                  all_mean_risky_pct=all_row["mean_risky_weight_pct"]))
+        for strategy in CONTROLLER_STRATEGIES[-4:]:
+            r=group[strategy]
+            for kind in ("hold","band"):
+                # Ex-post descriptive nearest exposure, not a tradable selection rule.
+                candidates=[group["cash"]]+[group[f"{kind}_{w}"] for w in (10,20,30,40)]
+                b=min(candidates,key=lambda x:abs(x["mean_risky_weight_pct"]-r["mean_risky_weight_pct"]))
+                matched.append(dict(window=window,scenario=scenario,strategy=strategy,
+                                    benchmark_family=kind,benchmark=b["strategy"],mean_risky_pct=r["mean_risky_weight_pct"],
+                                    benchmark_mean_risky_pct=b["mean_risky_weight_pct"],
+                                    exposure_gap_pp=r["mean_risky_weight_pct"]-b["mean_risky_weight_pct"],
+                                    return_pct=r["return_pct"],benchmark_return_pct=b["return_pct"],
+                                    excess_pp=r["return_pct"]-b["return_pct"],
+                                    drawdown_pct=r["max_drawdown_pct"],benchmark_drawdown_pct=b["max_drawdown_pct"],
+                                    drawdown_delta_pp=r["max_drawdown_pct"]-b["max_drawdown_pct"]))
+    return {"paired.csv":pairs,"matched.csv":matched}
 
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--asset",action="append",required=True,metavar="NAME=CSV")
+    parser.add_argument("--observe",action="append",default=[],metavar="NAME=CSV")
     parser.add_argument("--window",action="append",required=True,metavar="NAME=START,END")
-    parser.add_argument("--profile",choices=("baseline","axes","interactions","controller-baseline","controllers"),default="interactions")
+    parser.add_argument("--profile",choices=("baseline","axes","interactions","controller-baseline","controllers","observatory"),default="interactions")
     parser.add_argument("--jobs",type=int,default=4)
     parser.add_argument("--binary",type=Path,default=Path("./rebalancium"))
     parser.add_argument("--output-dir",type=Path,default=Path("reports/portfolio-study"))
@@ -230,9 +303,14 @@ def main(argv=None):
         if not all(math.isfinite(x) for x in (args.capital,args.fee_bps,args.fixed_fee)) or not (
                 args.capital>0 and 0<=args.fee_bps<10000 and args.fixed_fee>=0):
             raise ValueError("Invalid account parameters")
-        assets=validate_assets(args.asset)
-        if not 2<=len(assets)<=12:
-            raise ValueError("Portfolio requires 2-12 assets")
+        if bool(args.observe)!=(args.profile=="observatory"):
+            raise ValueError("The observatory profile requires --observe; other profiles do not accept it")
+        combined=validate_assets(args.asset+args.observe)
+        names=[spec.partition("=")[0] for spec in args.asset]
+        assets={name:combined[name] for name in names}
+        args.observe_assets={name:path for name,path in combined.items() if name not in assets}
+        if not 2<=len(assets)<=12 or len(combined)>12:
+            raise ValueError("Portfolio requires 2-12 held assets, 12 total maximum")
         dates=windows(args.window)
         plan=scenarios(args.profile)
         binary=args.binary.resolve(strict=True)
@@ -247,7 +325,7 @@ def main(argv=None):
                 details.extend(rs)
                 if i%10==0 or i==len(tasks):
                     print(f"Completed {i}/{len(tasks)} runs",file=sys.stderr)
-        write_reports(args.output_dir,reports(details),[binary,*assets.values()])
+        write_reports(args.output_dir,reports(details),[binary,*combined.values()])
         print(f"Wrote {len(details)} strategy observations to {args.output_dir}",file=sys.stderr)
         return 0
     except (OSError,ValueError,RuntimeError) as e:

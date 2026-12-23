@@ -5,10 +5,10 @@
 // decisions on exact common closes. No leverage, shorting, or forward fill.
 struct PortfolioConfig {
     Config account;
-    std::vector<std::pair<std::string,std::string>> assets;
+    std::vector<std::pair<std::string,std::string>> assets,observers;
     std::size_t lookback=4800,momentum=2160,volatility=720,confirm=2;
     double risk_on=.8,risk_off=.2,target_vol=.30,band=.05,breadth=.5,on_breadth=-1;
-    bool controllers=false;
+    bool controllers=false,benchmarks=false,all_signals=true;
     std::size_t entry_confirm=5,exit_confirm=1;
     double entry_breadth=.75,exit_breadth=.50,strong_trend=.20,strong_vol=.50;
     std::string start,end,equity,journal,correlations;
@@ -17,7 +17,10 @@ struct PortfolioConfig {
 
 void portfolio_usage() {
     std::cout<<"Usage: rebalancium portfolio --asset NAME=CSV --asset NAME=CSV [options]\n"
-      "  --asset NAME=CSV     Repeat for 2-12 assets; exact common closes\n"
+      "  --asset NAME=CSV     Repeat for 2-12 tradable assets; exact common closes\n"
+      "  --observe NAME=CSV   Extra signal-only series (12 total maximum)\n"
+      "  --signal-universe held|all  Use held assets or all aligned assets (all)\n"
+      "  --benchmarks 0|1    Add 10/20/30/40% buy-hold and fixed-band controls (0)\n"
       "  --start DATE --end DATE   Evaluation boundaries (exact common closes)\n"
       "  --lookback N --momentum N --vol-window N   Observation counts (4800,2160,720)\n"
       "  --step N             Check interval (24)\n"
@@ -44,16 +47,19 @@ PortfolioConfig parse_portfolio(int argc,char** argv) {
         std::string k=argv[i];
         if(++i>=argc) throw std::runtime_error("Missing value for "+k);
         std::string v=argv[i];
-        if(k=="--asset") {
+        if(k=="--asset" || k=="--observe") {
             auto pos=v.find('=');
             if(pos==std::string::npos || pos==0 || pos+1==v.size() ||
                !std::regex_match(v.substr(0,pos),std::regex("[A-Za-z0-9_-]+")))
-                throw std::runtime_error("Expected --asset NAME=CSV");
+                throw std::runtime_error("Expected "+k+" NAME=CSV");
             auto name=v.substr(0,pos),path=v.substr(pos+1);
             for(const auto& a:g.assets)
                 if(a.first==name || same_file(a.second,path))
                     throw std::runtime_error("Duplicate portfolio asset or input");
-            g.assets.emplace_back(name,path);
+            for(const auto& a:g.observers)
+                if(a.first==name || same_file(a.second,path))
+                    throw std::runtime_error("Duplicate portfolio asset or input");
+            (k=="--asset"?g.assets:g.observers).emplace_back(name,path);
         } else if(k=="--lookback") g.lookback=positive_integer(v,1000000000);
         else if(k=="--momentum") g.momentum=positive_integer(v,1000000000);
         else if(k=="--vol-window") g.volatility=positive_integer(v,1000000000);
@@ -72,6 +78,14 @@ PortfolioConfig parse_portfolio(int argc,char** argv) {
         else if(k=="--controllers") {
             if(v!="0" && v!="1") throw std::runtime_error("Expected --controllers 0 or 1");
             g.controllers=v=="1";
+        }
+        else if(k=="--benchmarks") {
+            if(v!="0" && v!="1") throw std::runtime_error("Expected --benchmarks 0 or 1");
+            g.benchmarks=v=="1";
+        }
+        else if(k=="--signal-universe") {
+            if(v!="held" && v!="all") throw std::runtime_error("Expected held or all");
+            g.all_signals=v=="all";
         }
         else if(k=="--entry-breadth") g.entry_breadth=number(v)/100;
         else if(k=="--exit-breadth") g.exit_breadth=number(v)/100;
@@ -94,17 +108,19 @@ PortfolioConfig parse_portfolio(int argc,char** argv) {
         else throw std::runtime_error("Unknown portfolio option: "+k);
     }
     if(g.on_breadth<0) g.on_breadth=std::max(.75,g.breadth);
-    if(g.assets.size()<2 || g.assets.size()>12 || c.capital<=0 || c.weight<0 || c.weight>1 ||
+    if(g.assets.size()<2 || g.assets.size()+g.observers.size()>12 || c.capital<=0 || c.weight<0 || c.weight>1 ||
        c.fee<0 || c.fee>=1 || c.fixed<0 || c.apy<=-1 || c.min_trade<0 || c.max_cost<0 ||
        g.risk_off<0 || g.risk_on>1 || g.risk_off>=g.risk_on || g.target_vol<=0 ||
        g.band<0 || g.band>=1 || g.breadth<=0 || g.breadth>1 || g.on_breadth<g.breadth || g.on_breadth>1 || g.volatility<2)
-        throw std::runtime_error("Portfolio parameter out of range (requires 2-12 assets)");
+        throw std::runtime_error("Portfolio parameter out of range (requires 2-12 held assets, 12 total maximum)");
     if(g.controllers && (g.exit_breadth<0 || g.entry_breadth>1 ||
        g.entry_breadth<=g.exit_breadth || g.strong_trend<=0 || g.strong_vol<g.target_vol))
         throw std::runtime_error("Invalid controller thresholds or volatility caps");
     std::sort(g.assets.begin(),g.assets.end());
+    std::sort(g.observers.begin(),g.observers.end());
     std::vector<std::string> paths{c.output,g.equity,g.journal,g.correlations};
     for(const auto& a:g.assets) paths.push_back(a.second);
+    for(const auto& a:g.observers) paths.push_back(a.second);
     for(std::size_t i=0;i<paths.size();++i)
         for(std::size_t j=i+1;j<paths.size();++j)
             if(same_file(paths[i],paths[j])) throw std::runtime_error("Input and report files must be distinct");
@@ -120,6 +136,7 @@ struct CommonQuote {
 std::vector<CommonQuote> common_quotes(const PortfolioConfig& g) {
     std::vector<std::vector<Quote>> raw;
     for(const auto& a:g.assets) raw.push_back(read_csv(a.second));
+    for(const auto& a:g.observers) raw.push_back(read_csv(a.second));
     std::vector<std::size_t> index(raw.size());
     std::vector<CommonQuote> q;
     for(const auto& first:raw.front()) {
@@ -134,7 +151,7 @@ std::vector<CommonQuote> common_quotes(const PortfolioConfig& g) {
         q.push_back(std::move(row));
     }
     for(std::size_t j=0;j<raw.size();++j)
-        std::cerr<<g.assets[j].first<<": "<<q.size()<<" common closes, "
+        std::cerr<<(j<g.assets.size()?g.assets[j].first:g.observers[j-g.assets.size()].first)<<": "<<q.size()<<" common closes, "
                  <<raw[j].size()-q.size()<<" unmatched closes excluded\n";
     return q;
 }
@@ -143,7 +160,7 @@ std::vector<CommonQuote> common_quotes(const PortfolioConfig& g) {
 // observation window. Drift is estimated per elapsed second, then removed.
 std::vector<double> portfolio_covariance(const std::vector<CommonQuote>& q,
         const std::vector<std::vector<double>>& logs,std::size_t k,std::size_t window) {
-    std::size_t n=q[k].prices.size();
+    std::size_t n=logs[k].size();
     std::vector<long double> sums(n),time_sums(n),products(n*n);
     long double dt2=0,elapsed=q[k].seconds-q[k-window].seconds;
     for(std::size_t i=k-window+1;i<=k;++i) {
@@ -293,13 +310,13 @@ int portfolio(int argc,char** argv) {
     if(q.size()<2) throw std::runtime_error("Not enough common quotes");
     auto start=g.start.empty()?warmup:index(g.start),last=g.end.empty()?q.size()-1:index(g.end);
     if(start<warmup || start>=last) throw std::runtime_error("Not enough common warm-up or evaluation intervals");
-    auto n=g.assets.size();
+    auto n=g.assets.size(),universe=n+g.observers.size(),signal_count=g.all_signals?universe:n;
     std::vector<std::vector<double>> logs(last+1,std::vector<double>(n));
-    std::vector<std::vector<long double>> sums(n,std::vector<long double>(last+2));
+    std::vector<std::vector<long double>> sums(universe,std::vector<long double>(last+2));
     for(std::size_t i=0;i<=last;++i)
-        for(std::size_t j=0;j<n;++j) {
+        for(std::size_t j=0;j<universe;++j) {
             sums[j][i+1]=sums[j][i]+q[i].prices[j];
-            if(i) logs[i][j]=std::log(q[i].prices[j])-std::log(q[i-1].prices[j]);
+            if(i && j<n) logs[i][j]=std::log(q[i].prices[j])-std::log(q[i-1].prices[j]);
         }
     std::vector<SharedPortfolio> accounts;
     for(const char* name:{"trend_vol","cash_exit","breadth_exit","fixed_band","buy_hold"})
@@ -311,13 +328,22 @@ int portfolio(int argc,char** argv) {
     if(g.controllers)
         for(const char* name:{"adaptive_vol_cash","hysteresis_vol","strength_vol","strength_adaptive"})
             accounts.emplace_back(name,c.capital,0,n,q[start].seconds);
+    const auto controller_end=accounts.size();
+    std::vector<std::pair<std::size_t,double>> low_band;
+    if(g.benchmarks) for(int percent:{10,20,30,40}) {
+        auto w=percent/100.;
+        accounts.emplace_back("hold_"+std::to_string(percent),c.capital,w,n,q[start].seconds);
+        low_band.emplace_back(accounts.size(),w);
+        accounts.emplace_back("band_"+std::to_string(percent),c.capital,w,n,q[start].seconds);
+    }
     // Keep existing strategies in their original order.
     constexpr std::size_t risky_index=6;
     std::vector<std::size_t> dynamic{0,1,2,7,8,9};
     std::vector<std::size_t> trading{0,1,2,3,7,8,9};
-    if(g.controllers) for(std::size_t j=10;j<accounts.size();++j) {
+    if(g.controllers) for(std::size_t j=10;j<controller_end;++j) {
         dynamic.push_back(j); trading.push_back(j);
     }
+    for(const auto& b:low_band) trading.push_back(b.first);
     std::vector<CaptureMetrics> capture(accounts.size());
     auto equity=report_stream(g.equity),journal=report_stream(g.journal),correlations=report_stream(g.correlations);
     if(equity.is_open()) {
@@ -333,6 +359,7 @@ int portfolio(int argc,char** argv) {
             equity<<','<<accounts[dynamic[j]].ledger.name<<"_forecast_vol_pct,"
                   <<accounts[dynamic[j]].ledger.name<<"_target_risky_pct";
         if(g.controllers) equity<<",cash_start_regime,hysteresis_open,trend_strength_pct,adaptive_vol_cap_pct";
+        if(!g.observers.empty()) equity<<",held_breadth_pct,observatory_breadth_pct";
         equity<<'\n';
     }
     if(journal.is_open())
@@ -341,7 +368,7 @@ int portfolio(int argc,char** argv) {
         correlations<<"timestamp,signal_timestamp,asset_a,asset_b,annual_covariance,correlation\n";
     bool gate=true;
     std::size_t confirmed=0;
-    double breadth=0;
+    double breadth=0,held_breadth=0,all_breadth=0;
     std::vector<double> forecasts(dynamic.size()),target_totals(dynamic.size());
     AdaptiveState state(c.weight>0),cash_state(false);
     HysteresisState hysteresis;
@@ -368,6 +395,10 @@ int portfolio(int argc,char** argv) {
             if(check) equity<<','<<cash_state.level<<','<<hysteresis.open<<','<<100*strength<<','<<100*adaptive_cap;
             else equity<<",,,,";
         }
+        if(!g.observers.empty()) {
+            if(check) equity<<','<<100*held_breadth<<','<<100*all_breadth;
+            else equity<<",,";
+        }
         equity<<'\n';
     };
     record(start,false);
@@ -380,17 +411,22 @@ int portfolio(int argc,char** argv) {
             auto k=i-1;
             auto cov=portfolio_covariance(q,logs,k,g.volatility);
             std::vector<double> normal(n),exit(n);
-            std::size_t bullish=0;
+            std::size_t bullish=0,held_bullish=0;
             strength=0;
-            for(std::size_t j=0;j<n;++j) {
+            for(std::size_t j=0;j<universe;++j) {
                 auto sma=(sums[j][k+1]-sums[j][k+1-g.lookback])/g.lookback;
                 bool up=q[k].prices[j]>sma && q[k].prices[j]>q[k-g.momentum].prices[j];
-                if(up) ++bullish;
-                if(g.controllers) strength+=trend_strength(q[k].prices[j],sma,q[k-g.momentum].prices[j],g.strong_trend)/n;
-                normal[j]=(up?g.risk_on:g.risk_off)/n;
-                exit[j]=up?g.risk_on/n:0;
+                if(up) { ++bullish; if(j<n) ++held_bullish; }
+                if(g.controllers && j<signal_count)
+                    strength+=trend_strength(q[k].prices[j],sma,q[k-g.momentum].prices[j],g.strong_trend)/signal_count;
+                if(j<n) {
+                    normal[j]=(up?g.risk_on:g.risk_off)/n;
+                    exit[j]=up?g.risk_on/n:0;
+                }
             }
-            breadth=static_cast<double>(bullish)/n;
+            held_breadth=static_cast<double>(held_bullish)/n;
+            all_breadth=static_cast<double>(bullish)/universe;
+            breadth=g.all_signals?all_breadth:held_breadth;
             if(breadth+1e-12<g.breadth) { gate=false; confirmed=0; }
             else if(!gate && ++confirmed>=g.confirm) { gate=true; confirmed=0; }
             auto cap_at=[&](std::vector<double> w,double cap) {
@@ -422,6 +458,7 @@ int portfolio(int argc,char** argv) {
                 forecasts[j]=forecast_vol(targets[t],cov);
                 target_totals[j]=std::accumulate(targets[t].begin(),targets[t].end(),0.);
             }
+            for(const auto& b:low_band) targets.emplace_back(n,b.second/n);
             if(correlations.is_open())
                 for(std::size_t j=0;j<n;++j) for(std::size_t z=j;z<n;++z) {
                     double denom=std::sqrt(cov[j*n+j]*cov[z*n+z]);
@@ -433,8 +470,9 @@ int portfolio(int argc,char** argv) {
             for(std::size_t tidx=0;tidx<targets.size();++tidx) {
                 auto aidx=trading[tidx];
                 auto& a=accounts[aidx]; const auto& target=targets[tidx];
-                bool force=(aidx>=7 && i==start+1) || (aidx>=8 && aidx<=9 && changed) ||
-                           (aidx==10 && cash_changed) || (aidx>=11 && hysteresis_changed);
+                bool force=aidx<controller_end && ((aidx>=7 && i==start+1) ||
+                           (aidx>=8 && aidx<=9 && changed) ||
+                           (aidx==10 && cash_changed) || (aidx>=11 && hysteresis_changed));
                 auto nav=a.ledger.nav();
                 std::vector<bool> selected(n);
                 for(std::size_t j=0;j<n;++j) {
@@ -449,7 +487,7 @@ int portfolio(int argc,char** argv) {
                     if(!selected[j] || (deviation>0)!=sell || deviation==0) continue;
                     auto t=a.trade(j,target[j],c);
                     if(journal.is_open() && t.amount>0)
-                        journal<<q[i].date<<','<<(aidx==3?q[i].date:q[k].date)<<','<<a.ledger.name<<','
+                        journal<<q[i].date<<','<<(aidx==3 || aidx>=controller_end?q[i].date:q[k].date)<<','<<a.ledger.name<<','
                                <<g.assets[j].first<<','<<(t.sell?"sell":"buy")<<','<<q[i].prices[j]<<','
                                <<t.amount<<','<<t.fee<<','<<a.positions[j]/q[i].prices[j]<<','
                                <<a.ledger.cash<<','<<before<<','<<a.ledger.nav()<<','<<100*target[j]<<'\n';
@@ -497,6 +535,6 @@ int portfolio(int argc,char** argv) {
     summary(std::cout);
     write_report(c.output,summary);
     std::cerr<<"Portfolio evaluation: "<<q[start].date<<" to "<<q[last].date
-             <<" | "<<last-start<<" common intervals | "<<n<<" assets\n";
+             <<" | "<<last-start<<" common intervals | "<<n<<" held assets | "<<signal_count<<" signal assets\n";
     return 0;
 }
