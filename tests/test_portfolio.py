@@ -148,6 +148,77 @@ class PortfolioTests(unittest.TestCase):
                            capture_output=True)
         self.assertEqual(bad.returncode,2)
 
+    def test_controller_hysteresis_and_cash_start(self):
+        self.write(self.a,[80,90,100,110,120,130,120,110,120,130,140,150])
+        self.write(self.b,[80,90,100,110,120,110,100,90,100,110,120,130])
+        args=[*self.args,"--target-vol","1000","--strong-vol","1000",
+              "--entry-confirm","2","--exit-confirm","2","--exit-breadth","0"]
+        old=self.read_summary(run(*args))
+        stats=self.read_summary(run(*args,"--controllers","1"))
+        self.assertEqual({k:stats[k] for k in old},old)
+        eq=rows(self.equity)
+        for name in ("adaptive_vol_cash","hysteresis_vol","strength_vol","strength_adaptive"):
+            self.assertEqual(float(eq[0][name+"_cash"]),1000)
+            self.assertEqual(float(eq[0][name+"_risky_pct"]),0)
+        self.assertEqual([r["hysteresis_open"] for r in eq[1:]],
+                         ["0","1","1","1","0","0","0","1"])
+        for r in eq[1:]:
+            strength=float(r["trend_strength_pct"])/100
+            self.assertGreaterEqual(strength,0)
+            self.assertLessEqual(strength,1)
+            target=(20+60*strength) if r["hysteresis_open"]=="1" else 0
+            self.assertAlmostEqual(float(r["strength_vol_target_risky_pct"]),target,places=7)
+            self.assertAlmostEqual(float(r["strength_adaptive_target_risky_pct"]),target,places=7)
+        for r in eq:
+            self.assertNotIn(None,r)
+            self.assertTrue(all(v is not None for v in r.values()))
+            for name in stats:
+                self.assertGreaterEqual(float(r[name+"_cash"]),0)
+        events=rows(self.trades)
+        for name in stats:
+            self.assertAlmostEqual(sum(float(r["fee"]) for r in events if r["strategy"]==name),
+                                   float(stats[name]["fees_usd"]),places=8)
+        self.assertEqual(stats["hysteresis_vol"]["full_cash_entries"],"2")
+        self.assertEqual(stats["hysteresis_vol"]["full_cash_exits"],"1")
+
+    def test_controller_stays_in_cash_in_persistent_downtrend(self):
+        prices=[140,130,120,110,100,90,80,70]
+        self.write(self.a,prices)
+        self.write(self.b,[2*p for p in prices])
+        stats=self.read_summary(run(*self.args,"--controllers","1"))
+        for name in ("adaptive_vol_cash","hysteresis_vol","strength_vol","strength_adaptive"):
+            self.assertEqual(float(stats[name]["final_usd"]),1000)
+            self.assertEqual(float(stats[name]["full_cash_time_pct"]),100)
+            self.assertEqual(int(stats[name]["trades"]),0)
+            self.assertEqual(float(stats[name]["max_drawdown_pct"]),0)
+
+    def test_controller_cap_causality_and_validation(self):
+        prices=[100,110,120,130,110,140,150,160,130,155]
+        self.write(self.a,prices)
+        self.write(self.b,[2*p for p in prices])
+        args=[*self.args,"--controllers","1","--entry-confirm","1",
+              "--target-vol","12","--strong-vol","30"]
+        run(*args)
+        old=rows(self.equity)
+        for r in old[1:]:
+            v=float(r["adaptive_vol_cap_pct"])
+            self.assertAlmostEqual(v,12+18*float(r["trend_strength_pct"])/100,places=7)
+            self.assertLessEqual(float(r["strength_adaptive_forecast_vol_pct"]),v+1e-8)
+            for name in ("adaptive_vol_cash","hysteresis_vol","strength_vol"):
+                self.assertLessEqual(float(r[name+"_forecast_vol_pct"]),12+1e-8)
+        self.write(self.a,prices[:-1]+[999])
+        run(*args)
+        new=rows(self.equity)
+        self.assertEqual(new[:-1],old[:-1])
+        for key in ("hysteresis_open","trend_strength_pct","adaptive_vol_cap_pct",
+                    "strength_adaptive_target_risky_pct"):
+            self.assertEqual(new[-1][key],old[-1][key])
+        for extra in (("--entry-breadth","50","--exit-breadth","50"),
+                      ("--strong-vol","5"),("--strong-trend","0")):
+            result=subprocess.run(["./rebalancium","portfolio",*map(str,args),*extra],
+                                  capture_output=True)
+            self.assertEqual(result.returncode,2)
+
     def test_covariance_cap_and_causality(self):
         prices=[100,110,105,130,100,140,110,150]
         self.write(self.a,prices)

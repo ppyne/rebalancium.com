@@ -8,6 +8,9 @@ struct PortfolioConfig {
     std::vector<std::pair<std::string,std::string>> assets;
     std::size_t lookback=4800,momentum=2160,volatility=720,confirm=2;
     double risk_on=.8,risk_off=.2,target_vol=.30,band=.05,breadth=.5,on_breadth=-1;
+    bool controllers=false;
+    std::size_t entry_confirm=5,exit_confirm=1;
+    double entry_breadth=.75,exit_breadth=.50,strong_trend=.20,strong_vol=.50;
     std::string start,end,equity,journal,correlations;
     PortfolioConfig() { account.weight=.55; account.step=24; }
 };
@@ -25,6 +28,10 @@ void portfolio_usage() {
       "  --min-breadth P      Minimum bullish asset fraction for breadth gate (50%)\n"
       "  --risk-on-breadth P  Upper regime threshold (max of 75% and min-breadth)\n"
       "  --confirm N          Consecutive qualifying checks for risk increases (2)\n"
+      "  --controllers 0|1   Enable four cash-start controller experiments (0)\n"
+      "  --entry-breadth P --exit-breadth P   Controller thresholds (75%,50%)\n"
+      "  --entry-confirm N --exit-confirm N  Controller confirmation counts (5,1)\n"
+      "  --strong-trend P --strong-vol P     Full-strength gap (20%) and vol cap (50%)\n"
       "  --capital N --fee-bps N --fixed-fee N --cash-apy P\n"
       "  --min-trade N --max-cost-bps N\n"
       "  --output FILE --equity FILE --trades FILE --correlations FILE\n";
@@ -62,6 +69,16 @@ PortfolioConfig parse_portfolio(int argc,char** argv) {
             g.on_breadth=number(v)/100;
             if(g.on_breadth<=0 || g.on_breadth>1) throw std::runtime_error("Invalid risk-on breadth");
         }
+        else if(k=="--controllers") {
+            if(v!="0" && v!="1") throw std::runtime_error("Expected --controllers 0 or 1");
+            g.controllers=v=="1";
+        }
+        else if(k=="--entry-breadth") g.entry_breadth=number(v)/100;
+        else if(k=="--exit-breadth") g.exit_breadth=number(v)/100;
+        else if(k=="--entry-confirm") g.entry_confirm=positive_integer(v,1000000000);
+        else if(k=="--exit-confirm") g.exit_confirm=positive_integer(v,1000000000);
+        else if(k=="--strong-trend") g.strong_trend=number(v)/100;
+        else if(k=="--strong-vol") g.strong_vol=number(v)/100;
         else if(k=="--start") g.start=v;
         else if(k=="--end") g.end=v;
         else if(k=="--output") c.output=v;
@@ -82,6 +99,9 @@ PortfolioConfig parse_portfolio(int argc,char** argv) {
        g.risk_off<0 || g.risk_on>1 || g.risk_off>=g.risk_on || g.target_vol<=0 ||
        g.band<0 || g.band>=1 || g.breadth<=0 || g.breadth>1 || g.on_breadth<g.breadth || g.on_breadth>1 || g.volatility<2)
         throw std::runtime_error("Portfolio parameter out of range (requires 2-12 assets)");
+    if(g.controllers && (g.exit_breadth<0 || g.entry_breadth>1 ||
+       g.entry_breadth<=g.exit_breadth || g.strong_trend<=0 || g.strong_vol<g.target_vol))
+        throw std::runtime_error("Invalid controller thresholds or volatility caps");
     std::sort(g.assets.begin(),g.assets.end());
     std::vector<std::string> paths{c.output,g.equity,g.journal,g.correlations};
     for(const auto& a:g.assets) paths.push_back(a.second);
@@ -176,6 +196,27 @@ struct AdaptiveState {
     }
 };
 
+// Schmitt-style gate with independent consecutive entry and exit counts.
+struct HysteresisState {
+    bool open=false;
+    std::size_t count=0;
+    bool update(double participation,const PortfolioConfig& g) {
+        bool qualifies=open?participation<=g.exit_breadth+1e-12:
+                            participation+1e-12>=g.entry_breadth;
+        if(!qualifies) { count=0; return false; }
+        if(++count<(open?g.exit_confirm:g.entry_confirm)) return false;
+        open=!open;
+        count=0;
+        return true;
+    }
+};
+
+// Both SMA and momentum must be positive. Bearish assets contribute zero.
+double trend_strength(double price,long double sma,double past,double threshold) {
+    long double gap=std::min(price/sma-1.,static_cast<long double>(price)/past-1.);
+    return static_cast<double>(std::clamp(gap/threshold,0.L,1.L));
+}
+
 struct CaptureMetrics {
     long double up=0,down=0;
     void observe(double nav,double previous,int direction) {
@@ -267,10 +308,16 @@ int portfolio(int argc,char** argv) {
     accounts.emplace_back("risky_asset",c.capital,1,n,q[start].seconds);
     for(const char* name:{"gated_band","adaptive_band","adaptive_vol"})
         accounts.emplace_back(name,c.capital,c.weight,n,q[start].seconds);
-    // Keep existing strategies and CSV columns in their original order.
+    if(g.controllers)
+        for(const char* name:{"adaptive_vol_cash","hysteresis_vol","strength_vol","strength_adaptive"})
+            accounts.emplace_back(name,c.capital,0,n,q[start].seconds);
+    // Keep existing strategies in their original order.
     constexpr std::size_t risky_index=6;
-    const std::vector<std::size_t> dynamic{0,1,2,7,8,9};
-    const std::vector<std::size_t> trading{0,1,2,3,7,8,9};
+    std::vector<std::size_t> dynamic{0,1,2,7,8,9};
+    std::vector<std::size_t> trading{0,1,2,3,7,8,9};
+    if(g.controllers) for(std::size_t j=10;j<accounts.size();++j) {
+        dynamic.push_back(j); trading.push_back(j);
+    }
     std::vector<CaptureMetrics> capture(accounts.size());
     auto equity=report_stream(g.equity),journal=report_stream(g.journal),correlations=report_stream(g.correlations);
     if(equity.is_open()) {
@@ -285,6 +332,7 @@ int portfolio(int argc,char** argv) {
         for(std::size_t j=3;j<dynamic.size();++j)
             equity<<','<<accounts[dynamic[j]].ledger.name<<"_forecast_vol_pct,"
                   <<accounts[dynamic[j]].ledger.name<<"_target_risky_pct";
+        if(g.controllers) equity<<",cash_start_regime,hysteresis_open,trend_strength_pct,adaptive_vol_cap_pct";
         equity<<'\n';
     }
     if(journal.is_open())
@@ -295,7 +343,9 @@ int portfolio(int argc,char** argv) {
     std::size_t confirmed=0;
     double breadth=0;
     std::vector<double> forecasts(dynamic.size()),target_totals(dynamic.size());
-    AdaptiveState state(c.weight>0);
+    AdaptiveState state(c.weight>0),cash_state(false);
+    HysteresisState hysteresis;
+    double strength=0,adaptive_cap=g.target_vol;
     auto record=[&](std::size_t i,bool check) {
         if(!equity.is_open()) return;
         equity<<q[i].date<<',';
@@ -314,6 +364,10 @@ int portfolio(int argc,char** argv) {
             for(std::size_t j=3;j<dynamic.size();++j)
                 equity<<','<<100*forecasts[j]<<','<<100*target_totals[j];
         } else for(std::size_t j=0;j<1+2*(dynamic.size()-3);++j) equity<<',';
+        if(g.controllers) {
+            if(check) equity<<','<<cash_state.level<<','<<hysteresis.open<<','<<100*strength<<','<<100*adaptive_cap;
+            else equity<<",,,,";
+        }
         equity<<'\n';
     };
     record(start,false);
@@ -327,26 +381,42 @@ int portfolio(int argc,char** argv) {
             auto cov=portfolio_covariance(q,logs,k,g.volatility);
             std::vector<double> normal(n),exit(n);
             std::size_t bullish=0;
+            strength=0;
             for(std::size_t j=0;j<n;++j) {
                 auto sma=(sums[j][k+1]-sums[j][k+1-g.lookback])/g.lookback;
                 bool up=q[k].prices[j]>sma && q[k].prices[j]>q[k-g.momentum].prices[j];
                 if(up) ++bullish;
+                if(g.controllers) strength+=trend_strength(q[k].prices[j],sma,q[k-g.momentum].prices[j],g.strong_trend)/n;
                 normal[j]=(up?g.risk_on:g.risk_off)/n;
                 exit[j]=up?g.risk_on/n:0;
             }
             breadth=static_cast<double>(bullish)/n;
             if(breadth+1e-12<g.breadth) { gate=false; confirmed=0; }
             else if(!gate && ++confirmed>=g.confirm) { gate=true; confirmed=0; }
-            auto capped=[&](std::vector<double> w) {
+            auto cap_at=[&](std::vector<double> w,double cap) {
                 double v=forecast_vol(w,cov);
-                if(v>g.target_vol) for(auto& x:w) x*=g.target_vol/v;
+                if(v>cap) for(auto& x:w) x*=cap/v;
                 return w;
             };
+            auto capped=[&](std::vector<double> w) { return cap_at(std::move(w),g.target_vol); };
             bool changed=state.update(breadth,g);
             double budget=state.level==2?g.risk_on:state.level==1?g.risk_off:0;
             std::vector<double> adaptive(n,budget/n),gated(n,gate?g.risk_on/n:0);
             std::vector<std::vector<double>> targets{capped(normal),capped(exit),
                     gate?capped(exit):std::vector<double>(n),fixed,gated,adaptive,capped(adaptive)};
+            bool cash_changed=false,hysteresis_changed=false;
+            if(g.controllers) {
+                cash_changed=cash_state.update(breadth,g);
+                hysteresis_changed=hysteresis.update(breadth,g);
+                double cash_budget=cash_state.level==2?g.risk_on:cash_state.level==1?g.risk_off:0;
+                double strength_budget=g.risk_off+(g.risk_on-g.risk_off)*strength;
+                adaptive_cap=g.target_vol+(g.strong_vol-g.target_vol)*strength;
+                targets.push_back(capped(std::vector<double>(n,cash_budget/n)));
+                targets.push_back(capped(std::vector<double>(n,hysteresis.open?g.risk_on/n:0)));
+                std::vector<double> strength_weights(n,hysteresis.open?strength_budget/n:0);
+                targets.push_back(capped(strength_weights));
+                targets.push_back(cap_at(strength_weights,adaptive_cap));
+            }
             for(std::size_t j=0;j<dynamic.size();++j) {
                 auto t=j<3?j:j+1;
                 forecasts[j]=forecast_vol(targets[t],cov);
@@ -363,7 +433,8 @@ int portfolio(int argc,char** argv) {
             for(std::size_t tidx=0;tidx<targets.size();++tidx) {
                 auto aidx=trading[tidx];
                 auto& a=accounts[aidx]; const auto& target=targets[tidx];
-                bool force=(aidx>=7 && i==start+1) || (aidx>=8 && changed);
+                bool force=(aidx>=7 && i==start+1) || (aidx>=8 && aidx<=9 && changed) ||
+                           (aidx==10 && cash_changed) || (aidx>=11 && hysteresis_changed);
                 auto nav=a.ledger.nav();
                 std::vector<bool> selected(n);
                 for(std::size_t j=0;j<n;++j) {

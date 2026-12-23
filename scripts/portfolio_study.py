@@ -29,7 +29,34 @@ class Parameters:
     cash_apy: int = 0
 
 
+@dataclass(frozen=True)
+class ControllerParameters(Parameters):
+    # Reuse yesterday's five-confirmation / 75% comparator.
+    confirm: int = 5
+    min_breadth: int = 75
+    entry_breadth: int = 75
+    exit_breadth: int = 50
+    entry_confirm: int = 5
+    exit_confirm: int = 1
+    strong_trend: int = 20
+    strong_vol: int = 50
+
+
 BASE = Parameters()
+CONTROLLER_BASE = ControllerParameters()
+CONTROLLER_AXES = {
+    "entry_breadth": (50, 75, 100),
+    "exit_breadth": (0, 25, 50),
+    "entry_confirm": (1, 3, 5, 7),
+    "exit_confirm": (1, 2, 3),
+    "strong_trend": (5, 10, 20, 40),
+    "strong_vol": (30, 40, 50, 60),
+    "risk_on": (80, 100),
+}
+CONTROLLER_PAIRS = (("entry_breadth", "exit_breadth"),
+                    ("exit_breadth", "entry_confirm"),
+                    ("strong_trend", "strong_vol"))
+
 AXES = {
     "confirm": (1, 2, 3, 5, 7),
     "min_breadth": (25, 50, 75, 100),
@@ -41,6 +68,8 @@ AXES = {
 PAIRS = (("min_breadth", "confirm"), ("risk_on", "target_vol"))
 STRATEGIES = ("trend_vol", "cash_exit", "breadth_exit", "fixed_band", "buy_hold",
               "cash", "risky_asset", "gated_band", "adaptive_band", "adaptive_vol")
+CONTROLLER_STRATEGIES = STRATEGIES + ("adaptive_vol_cash", "hysteresis_vol",
+                                     "strength_vol", "strength_adaptive")
 METRICS = ("final_usd", "return_pct", "cagr_pct", "max_drawdown_pct", "calmar",
            "trades", "fees_usd", "turnover_usd", "final_risky_pct", "full_cash_time_pct",
            "full_cash_exits", "full_cash_entries", "rejected_legs", "realized_vol_pct",
@@ -51,6 +80,20 @@ OPTIONAL = {"cagr_pct", "calmar", "sortino_rf0", "max_drawdown_recovery_days",
 
 
 def scenarios(profile):
+    if profile in ("controller-baseline", "controllers"):
+        result = [("baseline", CONTROLLER_BASE)]
+        seen = {CONTROLLER_BASE}
+        if profile == "controller-baseline":
+            return result
+        groups = [(axis,) for axis in CONTROLLER_AXES] + list(CONTROLLER_PAIRS)
+        for group in groups:
+            for values in product(*(CONTROLLER_AXES[axis] for axis in group)):
+                p = replace(CONTROLLER_BASE, **dict(zip(group, values)))
+                if p.entry_breadth <= p.exit_breadth or p in seen:
+                    continue
+                seen.add(p)
+                result.append(("__".join(f"{key}_{getattr(p,key)}" for key in group), p))
+        return result
     result = [("baseline", BASE)]
     seen = {BASE}
     groups = [] if profile == "baseline" else [(axis,) for axis in AXES]
@@ -98,11 +141,17 @@ def evaluate(binary, assets, window, dates, scenario, p, args):
                 "--target-vol", str(p.target_vol), "--cash-apy", str(p.cash_apy),
                 "--capital", str(args.capital), "--fee-bps", str(args.fee_bps),
                 "--fixed-fee", str(args.fixed_fee)])
+    controllers = isinstance(p, ControllerParameters)
+    if controllers:
+        cmd.extend(["--controllers", "1"])
+        for key in ("entry_breadth", "exit_breadth", "entry_confirm", "exit_confirm",
+                    "strong_trend", "strong_vol"):
+            cmd.extend(["--" + key.replace("_", "-"), str(getattr(p, key))])
     completed = subprocess.run(cmd, capture_output=True, text=True)
     if completed.returncode:
         raise RuntimeError(f"{scenario}/{window}: {completed.stderr.strip()}")
     raw = list(csv.DictReader(completed.stdout.splitlines()))
-    if tuple(r["strategy"] for r in raw)!=STRATEGIES:
+    if tuple(r["strategy"] for r in raw)!=(CONTROLLER_STRATEGIES if controllers else STRATEGIES):
         raise RuntimeError("Unexpected portfolio strategy list")
     by_name = {r["strategy"]:r for r in raw}
     hold = float(by_name["buy_hold"]["return_pct"])
@@ -158,7 +207,7 @@ def reports(details):
     window_rows = [dict(window=w,strategy=s,**summarize(rs))
                    for (w,s),rs in by_window.items()]
     scenario_rows = [dict(scenario=c,strategy=s,
-                          **{k:rs[0][k] for k in asdict(BASE)},**summarize(rs))
+                          **{k:rs[0][k] for k in asdict(CONTROLLER_BASE if "entry_breadth" in rs[0] else BASE)},**summarize(rs))
                      for (c,s),rs in by_scenario.items()]
     return {"detail.csv":details,"windows.csv":window_rows,"scenarios.csv":scenario_rows}
 
@@ -167,7 +216,7 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--asset",action="append",required=True,metavar="NAME=CSV")
     parser.add_argument("--window",action="append",required=True,metavar="NAME=START,END")
-    parser.add_argument("--profile",choices=("baseline","axes","interactions"),default="interactions")
+    parser.add_argument("--profile",choices=("baseline","axes","interactions","controller-baseline","controllers"),default="interactions")
     parser.add_argument("--jobs",type=int,default=4)
     parser.add_argument("--binary",type=Path,default=Path("./rebalancium"))
     parser.add_argument("--output-dir",type=Path,default=Path("reports/portfolio-study"))

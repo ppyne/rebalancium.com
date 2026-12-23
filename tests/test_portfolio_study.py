@@ -5,17 +5,19 @@ import subprocess
 import tempfile
 import unittest
 
-from scripts.portfolio_study import scenarios, windows, STRATEGIES
+from scripts.portfolio_study import scenarios, windows, STRATEGIES, CONTROLLER_STRATEGIES
 
 
 class PortfolioStudyTests(unittest.TestCase):
     def test_scenario_plan(self):
-        for profile, count in (("baseline", 1), ("axes", 17), ("interactions", 35)):
+        for profile, count in (("baseline", 1), ("axes", 17), ("interactions", 35), ("controller-baseline", 1), ("controllers", 35)):
             plan = scenarios(profile)
             self.assertEqual(len(plan), count)
             self.assertEqual(len({p for _, p in plan}), count)
             self.assertEqual(len({n for n, _ in plan}), count)
             self.assertTrue(all(p.min_breadth <= p.risk_on_breadth for _, p in plan))
+        self.assertTrue(all(p.exit_breadth < p.entry_breadth
+                            for _,p in scenarios("controllers")))
         with self.assertRaises(ValueError):
             windows(["a=start,end", "b=start,end"])
 
@@ -58,6 +60,25 @@ class PortfolioStudyTests(unittest.TestCase):
             self.assertTrue(all(r["observations"] == "2" for r in summary))
             hold = next(r for r in summary if r["strategy"] == "buy_hold")
             self.assertEqual(hold["beat_hold_count"], "0")
+            cmd[-1]="controller-baseline"
+            for workers in (1, 4):
+                completed = subprocess.run(cmd + ["--jobs",str(workers),
+                    "--output-dir", str(root / ("controller"+str(workers)))],
+                    text=True, capture_output=True)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+            for name in ("detail.csv", "windows.csv", "scenarios.csv"):
+                self.assertEqual((root/"controller1"/name).read_bytes(),
+                                 (root/"controller4"/name).read_bytes())
+            with (root/"controller1"/"detail.csv").open() as f:
+                detail=list(csv.DictReader(f))
+            self.assertEqual(len(detail),28)
+            self.assertEqual(tuple(r["strategy"] for r in detail[:14]),CONTROLLER_STRATEGIES)
+            self.assertTrue(all(r["entry_confirm"]=="5" for r in detail))
+            with (root/"controller1"/"scenarios.csv").open() as f:
+                summary=list(csv.DictReader(f))
+            self.assertEqual(len(summary),14)
+            self.assertTrue(all(r["entry_breadth"]=="75" for r in summary))
+
 
 
 if __name__ == "__main__":

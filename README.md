@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.10.0 | **License:** BSD-3-Clause |
+**Version:** 0.11.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 Rebalancium is currently an offline research prototype. It does not connect
@@ -847,3 +847,102 @@ The selected historical periods have already informed development.
 Do not treat them as independent out-of-sample validation or use them
 as proof of future profitability. Freeze rules before evaluation on
 unexamined data.
+
+## Hysteresis and trend strength (0.11.0)
+
+The opt-in `--controllers 1` portfolio experiment adds four strategies.
+The default command and the earlier study profiles still return their
+original ten strategies and previous CSV schema.
+
+All four controllers **start entirely in cash**, with counters reset at
+the evaluation boundary. Their first signal uses the evaluation start
+close; the first possible execution is the next common close. There is
+no fictional initial risky allocation and all subsequent purchases incur
+the usual modeled fees. The ten original strategies retain the previous
+initialization and behavior, so new results are not silently substituted
+for historical controls.
+
+| Strategy | Rule |
+|---|---|
+| adaptive_vol_cash | Existing adaptive_vol rules, with initial cash and a closed adaptive state. |
+| hysteresis_vol | Open/closed breadth gate, fixed risk-on exposure budget when open, ordinary volatility cap. |
+| strength_vol | Same hysteresis gate, strength-proportional risky budget, ordinary volatility cap. |
+| strength_adaptive | Same strength-proportional budget, and strength-proportional volatility cap. |
+
+The three hysteresis strategies share a causal gate, initially closed:
+
+- While closed, open after `--entry-confirm` consecutive checks with
+  breadth **at least** `--entry-breadth`.
+- While open, close after `--exit-confirm` consecutive checks with
+  breadth **at most** `--exit-breadth`.
+- Otherwise retain the current state; a nonqualifying check resets the
+  pending confirmation count. Entry must be strictly above exit.
+
+Defaults are 75% entry, 50% exit, five entry checks and one exit check.
+With four assets, breadth is discrete: 75% entry and 50% exit leave no
+intermediate observed breadth. To allow continued holding at two bullish
+assets, test a 25% exit threshold instead. Confirmations count observed
+checks, not fixed elapsed days. A delay on exit can increase losses.
+
+For each asset, calculate from the previous common close:
+
+    gap = min(price / SMA - 1, price / lagged_price - 1)
+    strength_i = clamp(gap / strong_trend, 0, 1)
+    strength = mean(strength_i for all assets)
+
+The momentum lag is the existing momentum window. Non-bullish assets
+contribute zero. The strength threshold defaults to 20% (both gaps must
+be at least 20% for an individual asset to score one). This is a bounded
+heuristic, not a probability or fitted forecast. When the gate is open,
+the two strength strategies target an equal-weight basket with total
+budget risk_off + (risk_on - risk_off) * strength. The adaptive cap is
+target_vol + (strong_vol - target_vol) * strength (default 30–50%).
+When closed, the risky target is zero. The existing covariance scaling
+and trade band still apply. The first check and gate transitions bypass
+the band, but not execution constraints. The cap remains a soft
+forecast target, not a guaranteed limit on realized risk.
+
+The extra check-only equity fields are `cash_start_regime` (0 cash,
+1 risk-off, 2 risk-on), `hysteresis_open`, `trend_strength_pct`,
+`adaptive_vol_cap_pct`, and the four controllers' proposed exposures and
+forecast volatility. Holdings, fees and realized risk are recorded as
+before. A closed gate is a target, not proof of successful execution.
+
+### Controller sensitivity study
+
+Use the existing script with `--profile controller-baseline` for one
+configuration or `--profile controllers` for 35 predefined configurations.
+The latter explores entry breadth (50, 75, 100%), exit breadth (0, 25,
+50%), entry confirmations (1, 3, 5, 7), exit confirmations (1, 2, 3),
+full-strength gap (5, 10, 20, 40%), strong volatility cap (30, 40, 50,
+60%), and risk-on budget (80, 100%). It varies one axis at a time and
+selected interactions: entry/exit thresholds, exit threshold/entry
+confirmation, and strength gap/strong volatility cap. Invalid threshold
+pairs and duplicate parameter sets are excluded.
+
+The original adaptive comparator uses 75% lower and upper breadth and
+five confirmations, matching the prior research candidate; the
+cash-start comparator differs only by its initialization. The ordinary
+volatility cap remains 30%, risk-off budget 20%, zero cash yield, 55%
+legacy initial risky weight, and the same signal windows, daily checks,
+fees and capital as the previous portfolio study.
+
+```sh
+python3 scripts/portfolio_study.py \
+  --asset BTC=data/downloads/BTCUSDT-1h-2021-01_2026-11.csv \
+  --asset ETH=data/downloads/ETHUSDT-1h-2021-01_2026-11.csv \
+  --asset BNB=data/downloads/BNBUSDT-1h-2021-01_2026-11.csv \
+  --asset SOL=data/downloads/SOLUSDT-1h-2021-01_2026-11.csv \
+  --window bear2022=2022-01-01T14:00:00Z,2023-01-01T00:00:00Z \
+  --window bull2023_24=2023-01-01T00:00:00Z,2025-01-01T00:00:00Z \
+  --window year2025=2025-01-01T00:00:00Z,2025-12-11T15:00:00Z \
+  --window bear2026=2026-01-01T00:00:00Z,2026-12-01T00:00:00Z \
+  --profile controllers --jobs 4 --output-dir reports/controllers
+```
+
+This produces 140 simulator runs and 1,960 strategy-window observations.
+Compare the baseline rows first, then assess sensitivity. The four
+windows have already informed development; their results are research
+diagnostics, not independent validation. Some parameter combinations
+are behaviorally identical for discrete breadth or for strategies that
+do not use those parameters. Counts do not establish probabilities.

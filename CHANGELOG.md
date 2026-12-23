@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.0 - 2026-12-23
+
+- Opt-in cash-start adaptive comparator and three hysteresis controllers.
+- Independent entry and exit breadth thresholds and confirmation counts.
+- Bounded SMA/momentum trend strength with variable exposure and volatility caps.
+- Controller equity diagnostics and 35 predefined sensitivity scenarios.
+- Causal transition, cash accounting, volatility and parallel study tests.
+- Preserve the default portfolio behavior and previous study profiles.
+
 ## 0.10.0 - 2026-12-23
 
 - Binary basket gate and adaptive cash/risk-off/risk-on basket strategies.
