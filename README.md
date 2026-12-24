@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.25.1 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.25.2 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -1937,3 +1937,50 @@ The dashboard shows provider, failed RPC stage and safe failure reason
 (including HTTP status), never the raw URL, raw provider message or
 credentials. The software remains read-only. Public RPCs are not
 guaranteed to be available, correct or unrestricted.
+
+### Material-change proposal notifications (0.25.2, demo only)
+
+The future self-custody planner will produce proposed target allocations
+and signed changes, without submitting orders. The notification journal
+compares decisions with the **last successfully submitted notification**
+rather than the last observation. Defaults: 50 basis points of allocation
+(0.5 percentage point) and 50 cents of signed notional; a difference
+strictly greater than either tolerance, a new/reversed trade direction,
+a new context or an explicit cancellation of a previously notified
+proposal triggers a new event. Quote timestamps alone do not trigger email.
+Small changes accumulate against the last notified baseline.
+
+This release provides a reusable comparison and persistent submission
+module, but its CLI only accepts explicitly fictional demonstration
+scenarios. No real wallet proposal generator, discrepancy reconciliation,
+automatic expiry/cancellation monitor, or scheduled wallet notifications
+are connected yet. Do not schedule demo commands in cron.
+
+Use a separate private demo directory (not the paper alert cursor):
+
+```sh
+python3 scripts/proposal_alerts.py --session reports/selfcustody-local \
+    --alert-dir reports/proposal-demo init --from YOUR_SENDER@example.org
+python3 scripts/proposal_alerts.py --session reports/selfcustody-local \
+    --alert-dir reports/proposal-demo demo first
+python3 scripts/proposal_alerts.py --session reports/selfcustody-local \
+    --alert-dir reports/proposal-demo demo first --send
+```
+
+The recipient is read from the local wallet configuration; no address,
+position or real price is included in the test message. Repeat demo first,
+then try demo noise, demo changed, and demo cancel, each with --send.
+Expected: first submits, repeated first and noise do not submit, changed
+and cancel each submit once. Without --send, preview never writes the
+journal or submits mail. The status command reads the persistent journal.
+An expired input is rejected; the demo has a ten-minute validity from
+creation. Expiry alone is not yet a scheduled notification.
+
+The journal is atomically saved before local mail submission, locked
+against concurrent writers, and acknowledged only after successful
+submission. A failed submission leaves a retryable event with the same
+Message-ID while it is valid. A newer materially changed or expired event
+supersedes a pending one. A crash or uncertain mail-agent submission
+before acknowledgment can still cause duplicates or uncertain delivery;
+this is not exactly-once delivery. Local mail-agent acceptance is not
+proof of inbox receipt. The existing paper alert worker is unchanged.

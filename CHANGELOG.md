@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.2 - 2026-12-24
+
+- Add persistent material-change comparison and notification journal with configurable tolerances.
+- Suppress repeats and minor drift; retain a stable Message-ID for retry and notify explicit changes/cancellations.
+- Provide an opt-in demo-only CLI using the wallet's local notification recipient; no real portfolio proposals or automatic mail scheduling.
+
 ## 0.25.1 - 2026-12-24
 
 - Prefer PublicNode for Base; fall back to the official endpoint only before address-bearing requests.
