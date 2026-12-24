@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.0 - 2026-12-24
+
+- Freeze four research profiles for qualification, joint shock/cost/delay scenarios and time-to-gain metrics.
+- Add one-year fresh-start cohorts and micro-capital feasibility screening.
+- Offline paper replay with equity, trade journal, and input hashes.
+- Test deterministic prefix preservation and qualification reporting.
+
 ## 0.16.0 - 2026-12-23
 
 - Micro-capital and fixed-fee sensitivity from 10 USD.

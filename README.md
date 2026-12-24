@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.16.0 | **License:** BSD-3-Clause |
+**Version:** 0.17.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 Rebalancium is currently an offline research prototype. It does not connect
@@ -1406,3 +1406,78 @@ python3 scripts/stress_study.py \
 
 Include the same ten observers as the previous capital protection
 study to preserve exactly the earlier aligned calendar.
+
+
+## Frozen strategy qualification and offline paper replay (0.17.0)
+
+`scripts/qualify_strategies.py` freezes four profiles selected retrospectively
+from the 0.16.0 study. They are research candidates, not recommended
+investment products or capital guarantees.
+
+| Profile | Controller | Parameters | Sampled drawdown budget |
+|---|---|---|---|
+| conservative | trailing_floor | floor 95%, multiplier 3 | 5% |
+| defensive | trailing_floor | floor 90%, multiplier 3 | 10% |
+| balanced | drawdown_control | limit 15% | 15% |
+| growth | trailing_floor | floor 80%, multiplier 5 | 20% |
+
+All use the same four-sensor SMA/raw market signal, daily checks,
+five entry confirmations, one exit confirmation, 75/50 breadth,
+200-day SMA, 90-day momentum, 30-day covariance, 30% volatility cap,
+80% maximum signal allocation and 5 pp trading band. The two held
+assets and first two observers are active; further observers only
+preserve the aligned calendar. No parameters are re-ranked or tuned.
+
+Qualification tests (all continuous except the explicitly fresh-start cohorts):
+
+- Baseline 1,000 USD, 10 bps + 0.10 USD per leg, no cash yield.
+- Higher cost (50 bps) and an additional 24 observation delay together.
+- Every 90 elapsed days after the evaluation start (configurable
+  with `--shock-days`), at the first available common close, a 20%
+  drop, a 40% drop, and a 40% drop combined with higher costs and
+  delay. Each shock is a separate full path, not a series of crashes
+  inflicted on the same path. No prices are inspected to choose dates.
+- Fresh cash-start cohorts every 180 days, with an approximately
+  365-day horizon (first common closes at or after planned boundaries),
+  to examine results for investors starting at different times.
+  These overlap and are not independent.
+- Micro capital: 10, 50, 100, 250, 500, 1,000 USD, with 0.001,
+  0.01 and 0.10 USD fixed costs per leg, and 10 bps proportional cost.
+
+`summary.csv` gives stress counts, positive returns, budget breaches,
+worst and median results, longest underwater duration and unrecovered
+worst drawdowns. `results.csv` includes each individual scenario and
+matched periodic 20/40% return comparisons (not risk-equalized).
+`milestones.csv` reports sampled first crossings of +5/+10/+20%
+relative to initial capital, whether each gain is retained at the
+end, and return at the first common close at or after 30, 90, 180,
+365 and 730 days. Empty means unavailable or not reached, not zero.
+`cohorts.csv` and `cohort_summary.csv` are written when complete
+one-year cohorts exist. `minimums.csv` records the smallest tested
+capital with positive net return, at least one successful leg and
+no sampled budget breach, and separately the smallest tested capital
+for which every larger tested capital also meets those conditions.
+This is a historical feasibility screen, not proof of minimum viable
+capital in production. No purchase guard is assumed in this study.
+
+`profiles.csv` describes the frozen signal rules. `manifest.csv` hashes
+the executable and each input series; the script rejects changes
+detected between the initial and final hash. Input files should be
+immutable during evaluation. All previous historical periods were
+used in our research; none is genuinely unseen validation.
+
+### Paper replay
+
+`--mode paper` runs only the four frozen profiles, without shocks
+or optimization, with user-supplied evaluation start and end and
+optional `--capital`, `--fee-bps`, `--fixed-fee`. It writes
+`paper_equity.csv` at each common close and `paper_trades.csv` with
+simulated executions. Default output is `reports/paper`, separate
+from qualification. Keep the start date, parameters, inputs and
+executable fixed; when additional hourly closes are appended,
+extend only the end date. Each run deterministically replays from
+the same initial cash balance rather than restarting at the latest
+date. This is offline paper trading: it does not fetch prices, send
+orders or persist live exchange state. For a genuine forward test,
+record the rules and start date before observing later data and do
+not revise them after seeing the results.
