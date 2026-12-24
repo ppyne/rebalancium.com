@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.22.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.23.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -1800,3 +1800,46 @@ read-only connection. The dashboard does not read arbitrary filesystem
 paths supplied by HTTP clients or expose raw warm-up data. Keep the
 underlying reports private and backed up. This is a local observation
 interface, not the public rebalancium.com website.
+
+### Opt-in email alerts (0.23.0)
+
+A separate local worker reports newly committed simulated position changes in
+a chosen reference paper account, for manual review only. It never observes
+or controls a Ledger or a real wallet. Set up a local sendmail-compatible mail
+agent (for example Postfix or an authenticated msmtp relay) independently;
+Rebalancium does not hold SMTP credentials or send mail until explicitly
+invoked. The following example uses the existing personal paper account:
+
+```sh
+python3 scripts/paper_alerts.py --session reports/paper-personal \
+    --alert-dir reports/alerts-ledger init \
+    --to YOUR_ADDRESS@example.org --from SENDER@example.org
+
+python3 scripts/paper_alerts.py --session reports/paper-personal \
+    --alert-dir reports/alerts-ledger test
+
+python3 scripts/paper_alerts.py --session reports/paper-personal \
+    --alert-dir reports/alerts-ledger preview
+```
+
+Replace both addresses with valid mailboxes supported by your mail agent.
+Initialization baselines existing trades without sending. The test command
+submits one explicit test email; confirm actual delivery yourself. Preview
+does not send or advance the cursor. Only after confirming the mail relay,
+schedule the poll command separately from the other cron jobs:
+
+```cron
+*/5 * * * * cd /path/to/rebalancium.com && python3 scripts/paper_alerts.py --session reports/paper-personal --alert-dir reports/alerts-ledger poll >> reports/alerts-ledger/poll.log 2>&1
+```
+
+Use a separate initialized alert directory for each reference account.
+The local cursor pins the session identity and verified trade prefix,
+groups legs by signal and fill timestamp, and advances atomically after
+successful local mail submission. A nonzero mail-agent exit preserves
+the unsent checkpoint for retry. A crash or uncertain submission before
+checkpointing may cause duplicate emails with the same stable Message-ID;
+successful queue submission does not prove individual inbox delivery.
+Delayed events are explicitly historical, even if received today.
+Neither the paper engine nor the dashboard needs to send mail or run the
+worker. Email includes simulated position information; use only a trusted
+recipient and mail transport.

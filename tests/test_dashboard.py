@@ -8,7 +8,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from scripts import dashboard, paper_session as paper, market_health as health
+from scripts import dashboard, paper_session as paper, market_health as health, paper_alerts
 
 
 class DashboardTests(unittest.TestCase):
@@ -56,6 +56,9 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(s["decision_watch"]["available"],s["decision_watch"])
         self.assertTrue(s["decision_watch"]["trend_consistent"])
         self.assertTrue(s["trades"])
+        identity,rows=paper_alerts.snapshot(self.session)
+        self.assertEqual(len(rows),s["metrics"]["trades"])
+        self.assertEqual(identity["engine"],state["engine_sha256"])
         self.assertAlmostEqual(sum(s["allocation"].values()),100)
         self.assertAlmostEqual(s["equity"][-1]["nav"],s["metrics"]["final_usd"],places=4)
         with (self.session/state["report"]/"equity.csv").open("a") as out:

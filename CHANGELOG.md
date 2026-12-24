@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.23.0 - 2026-12-24
+
+- Add opt-in local email alerts for newly committed paper position changes, grouped by decision with a durable cursor.
+- Support test and preview commands, explicit recipient/sender, retry after failed submission, and stable event IDs.
+- Keep real wallets, credentials and transactions outside the application.
+
 ## 0.22.0 - 2026-12-24
 
 - Add decision watch, exact latest paper trade legs, daily confirmation count, and causal per-asset market regime diagnostics.

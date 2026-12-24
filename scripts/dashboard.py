@@ -194,13 +194,13 @@ def read_market(path,now):
 
 def payload(sessions,market,now=None):
     now=int(time.time()) if now is None else now
-    return dict(version="0.22.0",mode="paper_only",generated_at=stamp(now),
+    return dict(version="0.23.0",mode="paper_only",generated_at=stamp(now),
                 sessions=[read_session(folder,now,market) for folder in sessions],
                 market=read_market(market,now))
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version="RebalanciumDashboard/0.22.0"
+    server_version="RebalanciumDashboard/0.23.0"
 
     def setup(self):
         super().setup()
