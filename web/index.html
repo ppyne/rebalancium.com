@@ -21,7 +21,7 @@
     <div class="sidebar-foot">
       <span class="pill neutral">Paper trading</span>
       <p>Preserve capital.<br>Participate in growth.<br>Minimize friction.</p>
-      <span id="version" class="muted small">0.20.2</span>
+      <span id="version" class="muted small">0.21.0</span>
     </div>
   </aside>
   <main>
@@ -67,6 +67,12 @@
         <div id="providers" class="provider-grid"></div>
         <dl id="market-metrics" class="market-metrics metrics"></dl>
         <div class="table-wrap"><table><thead><tr><th>Asset</th><th>Binance</th><th>Bybit</th><th>OKX</th><th>Max deviation</th></tr></thead><tbody id="market-rows"></tbody></table></div>
+      </article>
+      <article class="panel trades-panel" aria-labelledby="audit-title">
+        <div class="panel-heading"><h2 id="audit-title">Paper data comparison</h2><span id="audit-account" class="muted small"></span></div>
+        <p id="audit-note" class="muted small"></p>
+        <dl id="audit-metrics" class="market-metrics metrics"></dl>
+        <div class="table-wrap"><table><thead><tr><th>Close (UTC)</th><th>Comparison</th><th>Reference</th><th>Max deviation</th><th>Timely reference seen</th><th>Exact Binance match</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
       </article>
       <article class="panel trades-panel"><div class="panel-heading"><h2>Recent market events</h2></div>
         <div class="table-wrap"><table><thead><tr><th>Observed (UTC)</th><th>Component</th><th>Previous</th><th>Current</th><th>Reason</th></tr></thead><tbody id="event-rows"></tbody></table></div>

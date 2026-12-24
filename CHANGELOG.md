@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.21.0 - 2026-12-24
+
+- Add read-only per-account shadow comparison of the last 168 committed closes against exact-hour market polls.
+- Separate coverage, divergence, halted consensus, exact Binance equality and timely reference observations.
+- Keep existing paper execution, persistent sessions and the market monitor unchanged.
+
 ## 0.20.2 - 2026-12-24
 
 - Add the approved three-ring mint and dark blue SVG logo to the observatory and browser favicon.

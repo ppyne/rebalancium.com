@@ -18,9 +18,11 @@ import time
 if __package__:
     from .paper_session import read_state, cutoff, stamp, HOUR
     from .market_health import display
+    from .data_audit import audit
 else:
     from paper_session import read_state, cutoff, stamp, HOUR
     from market_health import display
+    from data_audit import audit
 
 WEB=Path(__file__).resolve().parents[1]/"web"
 STATIC={"/":("index.html","text/html; charset=utf-8"),
@@ -72,7 +74,7 @@ def thin(points):
     return result+recent
 
 
-def session_snapshot(folder,now):
+def session_snapshot(folder,now,market=None):
     state=read_state(folder)
     last=state["candles"][-1][0]
     start=state["start"]
@@ -101,6 +103,8 @@ def session_snapshot(folder,now):
                                  trades=0,fees_usd=0,final_risky_pct=0,rejected_legs=0),
                     equity=[dict(timestamp=stamp(start),nav=state["capital"])],
                     equity_count=1,allocation=dict(cash=100,BTC=0,ETH=0),decisions=[],trades=[])
+        if market is not None:
+            base["data_audit"]=audit(state,market,now)
         return base
     name=state["report"]
     if not re.fullmatch(r"snapshot-[A-Za-z0-9_-]+",name):
@@ -139,15 +143,17 @@ def session_snapshot(folder,now):
                 decisions=decisions[-20:][::-1],
                 trades=[{k:r[k] for k in ("timestamp","signal_timestamp","asset","side","price","notional","fee",
                                            "target_weight_pct")} for r in trades[-30:]][::-1])
+    if market is not None:
+        base["data_audit"]=audit(state,market,now)
     return base
 
 
-def read_session(folder,now):
+def read_session(folder,now,market=None):
     # The writer publishes a new immutable generation before atomically replacing
     # state.json, then removes the previous generation. Retry a read racing it.
     for attempt in range(3):
         try:
-            return session_snapshot(folder,now)
+            return session_snapshot(folder,now,market)
         except FileNotFoundError as exc:
             if attempt==2:
                 return dict(name=folder.name,available=False,error=str(exc).replace(str(folder),"session"))
@@ -184,13 +190,13 @@ def read_market(path,now):
 
 def payload(sessions,market,now=None):
     now=int(time.time()) if now is None else now
-    return dict(version="0.20.2",mode="paper_only",generated_at=stamp(now),
-                sessions=[read_session(folder,now) for folder in sessions],
+    return dict(version="0.21.0",mode="paper_only",generated_at=stamp(now),
+                sessions=[read_session(folder,now,market) for folder in sessions],
                 market=read_market(market,now))
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version="RebalanciumDashboard/0.20.2"
+    server_version="RebalanciumDashboard/0.21.0"
 
     def setup(self):
         super().setup()

@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.20.2 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.21.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -1759,6 +1759,22 @@ changed without modifying a session.
 - Provider prices, pairwise deviations, clock/response measurements,
   hour coverage, and market state transitions. Shadow-monitor references
   do not control portfolio execution.
+- Paper data comparison (0.21.0): per selected account, compare up to
+  the last 168 committed hourly closes (excluding warm-up) against the
+  latest shadow-monitor poll for the exact same close. The largest
+  symmetric deviation across BTC, ETH, BNB and SOL is compared with
+  the recorded monitor tolerance. Missing polls and halted consensus
+  remain separate from divergence. Exact Decimal equality with the
+  latest observed Binance four-asset vector is checked separately,
+  even if Binance is revised or not selected. Coverage uses committed
+  session closes, not the number of repeated polls.
+- A timely reference counter indicates at least one usable monitor
+  observation between 60 and 600 seconds after that close. The latest
+  poll may subsequently halt or detect revisions. This is retrospective
+  evidence, not proof the reference was available before a paper
+  decision: the existing sessions have no per-candle ingestion time.
+  The dashboard does not substitute data, change a profile, execute
+  trades or govern fills. Neither paper nor monitor state is modified.
 - Stale close, stale worker poll, missing or invalid snapshot, monitor
   unavailable and HTTP refresh failure are displayed explicitly.
   Older chart points are sampled (recent 168 hours kept intact), while

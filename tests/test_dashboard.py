@@ -79,6 +79,15 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(len(m["events"]),4)
         self.assertEqual(path.read_bytes(),before)
         self.assertTrue(dashboard.read_market(path,self.start+7200)["latest"]["stale"])
+        self.create(False)
+        audit=dashboard.payload([self.session],path,self.start+120)["sessions"][0]["data_audit"]
+        self.assertTrue(audit["available"],audit)
+        self.assertEqual(audit["hours"],1)
+        self.assertEqual(audit["divergent"],1)
+        self.assertEqual(audit["binance_mismatch_hours"],1)
+        self.assertEqual(audit["timely_reference_hours"],1)
+        self.assertEqual(path.read_bytes(),before)
+
 
     def test_http_whitelist_and_loopback(self):
         self.create(False)
@@ -111,6 +120,7 @@ class DashboardTests(unittest.TestCase):
                 code,body,_,_=fetch("GET","/api/dashboard")
                 self.assertEqual(code,200)
                 self.assertTrue(json.loads(body)["sessions"][0]["available"])
+                self.assertFalse(json.loads(body)["sessions"][0]["data_audit"]["available"])
                 self.assertEqual(fetch("GET","/state.json")[0],404)
                 self.assertEqual(fetch("GET","/../scripts/paper_session.py")[0],404)
                 self.assertEqual(fetch("GET","/",{"Host":"arbitrary.example"})[0],403)

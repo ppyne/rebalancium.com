@@ -33,7 +33,7 @@ function renderAccounts(){
   data.sessions.forEach((s,i)=>{
     const card=node("button",null,"account-card"+(i===selected?" selected":""));
     card.type="button";card.setAttribute("aria-pressed",String(i===selected));
-    card.addEventListener("click",()=>{selected=i;renderAccounts();renderAccount();});
+    card.addEventListener("click",()=>{selected=i;renderAccounts();renderAccount();renderAudit();});
     const head=node("div",null,"account-head"),status=node("span");
     badge(status,accountState(s));head.append(node("span",label(s.name),"account-name"),status);card.append(head);
     if(!s.available){card.append(node("p",s.error,"muted small"));target.append(card);return;}
@@ -153,6 +153,29 @@ function renderMarket(){
   m.events.forEach(e=>row(events,[time(e.timestamp),label(e.component),label(e.previous),label(e.current),e.reason]));
   if(!m.events.length)empty(events,"No events.",5);
 }
+function renderAudit(){
+  const s=data?.sessions[selected],a=s?.data_audit,metrics=$("audit-metrics"),rows=$("audit-rows");
+  metrics.replaceChildren();rows.replaceChildren();
+  $("audit-account").textContent=s?label(s.name):"";
+  if(!a?.available){
+    $("audit-note").textContent=a?.error||"No validated session or monitor data.";
+    empty(rows,"Comparison unavailable.",6);return;
+  }
+  $("audit-note").textContent="Retrospective only · up to 168 committed closes (excluding warm-up) · latest monitor poll per close. A timely reference was seen within 10 minutes, not necessarily before the paper decision.";
+  metric(metrics,"Compared closes",a.compared_hours+" / "+a.hours);
+  metric(metrics,"Within monitor tolerance",String(a.agree));
+  metric(metrics,"Divergent closes",String(a.divergent));
+  metric(metrics,"Comparison coverage",pct(a.comparison_coverage_pct));
+  metric(metrics,"Missing monitor closes",String(a.missing));
+  metric(metrics,"Halted latest poll",String(a.halted));
+  metric(metrics,"Timely reference seen",a.timely_reference_hours+" / "+a.hours);
+  metric(metrics,"Binance mismatches",a.binance_mismatch_hours+" / "+a.binance_comparable_hours+" comparable");
+  metric(metrics,"Worst reference deviation",a.max_deviation_bps==null?"—":num(a.max_deviation_bps,3)+" bps");
+  a.rows.forEach(r=>row(rows,[time(r.timestamp),label(r.status),r.reference||"—",
+    r.max_deviation_bps==null?"—":num(r.max_deviation_bps,3)+" bps",
+    r.timely_at?time(r.timely_at):"—",r.binance_exact==null?"—":r.binance_exact?"Yes":"No"]));
+  if(!a.rows.length)empty(rows,"No committed closes yet.",6);
+}
 async function refresh(){
   if(busy)return;busy=true;$("refresh").disabled=true;
   try{
@@ -163,7 +186,7 @@ async function refresh(){
     badge($("connection"),"connected");
     $("notice").className="notice";
     $("notice").textContent="Paper trading only · Public market data · No orders or wallet access. Refreshes every 30 seconds.";
-    renderAccounts();renderAccount();renderMarket();
+    renderAccounts();renderAccount();renderMarket();renderAudit();
   }catch(err){
     badge($("connection"),"offline");$("notice").className="notice error";
     $("notice").textContent="Dashboard refresh failed: "+err.message+(data?". Showing previous, potentially stale observations.":"");
