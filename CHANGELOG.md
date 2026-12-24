@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.27.0 - 2026-12-24
+
+- Add contract-specific USD marks, selected asset value and gas valuation for the registered wallet inventory.
+- Persist private SQLite valuation history and detect net balance movements without assuming external cash flows.
+- Add explicit deposit/withdrawal reconciliation, append-only corrections and estimated net gain only when reconciled.
+- Expose stale and partial states, recent history and movement candidates in the read-only dashboard.
+
 ## 0.26.0 - 2026-12-24
 
 - Add read-only native ETH planning budgets with chain-specific fee models.

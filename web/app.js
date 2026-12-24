@@ -226,7 +226,48 @@ function renderWallets(){
     }
     card.append(dl);
     if(w.snapshot)card.append(node("p","Block "+w.snapshot.block+" · "+new Date(w.snapshot.timestamp*1000).toISOString()+" · Unfinalized","muted small"));
-    card.append(node("p","Partial token inventory, not total portfolio value. Live portfolio strategy not connected.","muted small"));
+    card.append(node("p","Registered token inventory only. Live portfolio strategy not connected.","muted small"));
+    const v=w.valuation||{state:"not_configured"},latest=v.latest;
+    card.append(node("h3","Wallet valuation"));
+    const vs=node("span");
+    badge(vs,offline?"offline":v.state);card.append(vs);
+    if(latest){
+      const vm=node("dl",null,"metrics");
+      const current=!offline&&!v.stale&&v.state==="ready";
+      metric(vm,"Observed inventory value",money(latest.total_usd));
+      metric(vm,"Selected asset value",money(latest.selected_usd));
+      metric(vm,"Native gas value",money(latest.gas_usd));
+      if(latest.missing.length)metric(vm,"Priced subtotal only",money(latest.subtotal_usd));
+      metric(vm,"Baseline value",money(v.baseline_usd));
+      metric(vm,"Confirmed deposits",money(v.confirmed_deposits_usd));
+      metric(vm,"Confirmed withdrawals",money(v.confirmed_withdrawals_usd));
+      metric(vm,"Unreconciled movements",String(v.pending_movements));
+      metric(vm,"Estimated net gain / loss",current?money(v.estimated_pnl_usd):"—");
+      card.append(vm);
+      if(!current)card.append(node("p","Incomplete or stale valuation; do not rely on these amounts.","muted small"));
+      if(latest.missing.length)card.append(node("p","Missing prices: "+latest.missing.join(", "),"muted small"));
+      card.append(node("p","USD marks: "+v.source+" · "+new Date(latest.timestamp*1000).toISOString()+" · Unfinalized balance snapshot","muted small"));
+      const allocation=node("dl",null,"metrics");
+      for(const [asset,value] of Object.entries(latest.values_usd)){
+        if(Number(latest.balances[asset])===0)continue;
+        const weight=latest.total_usd!=null&&Number(latest.total_usd)>0?" · "+pct(100*Number(value)/Number(latest.total_usd)):"";
+        metric(allocation,asset,money(value)+weight);
+      }
+      card.append(allocation);
+      if(v.pending_movements)card.append(node("p","Net gain withheld until external flows are reconciled. Use the local valuation CLI.","muted small"));
+      card.append(node("h3","Detected balance movements"));
+      if(!v.movements.length)card.append(node("p","No changes detected since monitoring began.","muted small"));
+      for(const m of v.movements.slice(0,8)){
+        const line=node("p",new Date(m.timestamp*1000).toISOString()+" · Block "+m.block+" · "+label(m.kind)+" · "+(m.reconciled?"reconciled":"unreconciled"),"small");
+        card.append(line,node("p",Object.entries(m.changes).map(([a,d])=>a+" "+(Number(d)>0?"+":"")+d).join(" · "),"muted small"));
+      }
+      card.append(node("h3","Recent valuation history"));
+      const values=node("dl",null,"metrics");
+      for(const h of v.history.slice(-6).reverse())metric(values,new Date(h.timestamp*1000).toISOString(),money(h.total_usd));
+      card.append(values);
+      card.append(node("p","Balance changes are net observed movements, not proven deposits or withdrawals. Activity between observations may be missed.","muted small"));
+    }
+    if(v.status?.reason)card.append(node("p",v.status.reason,"muted small"));
     const gas=w.gas||{state:"not_configured"},g=gas.snapshot;
     card.append(node("h3","Gas reserve"));
     const gs=node("span");

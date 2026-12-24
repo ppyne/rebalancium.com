@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.26.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.27.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -2032,3 +2032,85 @@ RPC observations retain the prior estimate, show unavailable, and send no
 gas-state email. The default Base fallback and custom RPC configuration
 match wallet polling. Actual swap estimates and live allocation proposals
 are not connected yet.
+
+### Read-only wallet valuation and cash-flow reconciliation (0.27.0)
+
+Initialize a local valuation journal once, then poll after the wallet observer:
+
+```sh
+python3 scripts/wallet_valuation.py --session reports/selfcustody-ledger init
+python3 scripts/wallet_valuation.py --session reports/selfcustody-ledger update
+python3 scripts/wallet_valuation.py --session reports/selfcustody-ledger status
+```
+
+The optional worker uses the existing wallet snapshot and USD marks from the
+[DefiLlama current prices API](https://github.com/DefiLlama/api-docs/blob/main/llms-free.txt).
+It requests all registered chain-specific token contracts and the native ETH
+price, never a wallet address or balance. It does not substitute BTC for
+wrapped BTC, ETH for cbETH, or a fixed dollar for USDC. Quotes must be positive
+and no older than one hour (and confidence at least 0.5 when supplied).
+Missing quotes for nonzero holdings prevent a complete valuation; zero holdings
+do not require quotes. The single-source indicative marks are not execution
+quotes. The observed inventory is limited to the registered tokens, excludes
+unknown assets and DeFi positions, and is not an exhaustive wallet valuation.
+Native ETH used for gas is included in inventory value but excluded from the
+selected investment assets when a wrapped ETH token is selected.
+
+The private SQLite journal stores one observation per new block, including
+token quantities, price source timestamps, and valuation. Repeated polls of
+the same block do not duplicate observations; missing marks can be retried
+for that block. The dashboard reads without updating the journal. Run the
+worker every five minutes, staggered after the wallet poll, for example:
+
+```cron
+1-59/5 * * * * cd /path/to/rebalancium.com && python3 scripts/wallet_valuation.py --session reports/selfcustody-ledger update >> reports/selfcustody-ledger/valuation.log 2>&1
+```
+
+#### Movements and external flows
+
+The first observation is an inventory baseline, not a deposit. Subsequent
+changes in registered balances are saved as inflow candidates, outflow
+candidates, or mixed movements; their classification as external flows is
+**not automatic**. A transfer, trade, network fee, yield, or multiple
+transactions may look alike in net balances. Equal and opposite changes
+between observations can be invisible. This version does not index transaction
+receipts or internal transfers; observations are unfinalized. A detected
+block regression or same-height replacement halts that observation, rather
+than rewriting history. Earlier reorganizations are not independently detected.
+
+List movement candidates:
+
+```sh
+python3 scripts/wallet_valuation.py --session reports/selfcustody-ledger movements
+```
+
+After reviewing your actual transactions, reconcile the detected observation
+block with the external amount deposited and withdrawn in USD at the time of
+the actual transfers (not the whole change in portfolio value). For example,
+a verified deposit of USD 25 observed at fictional block 123:
+
+```sh
+python3 scripts/wallet_valuation.py --session reports/selfcustody-ledger reconcile \
+    --block 123 --deposit-usd 25 --withdrawal-usd 0
+```
+
+Use zero for both amounts only after verifying that no external cash flow
+occurred (e.g. internal swap or fee). Both positive amounts are allowed for
+mixed external flows. An explicit `--replace` appends an audited correction
+without deleting the original classification. Account for all registered
+assets, including ETH deposits for gas. Amounts are user-confirmed; the tool
+does not validate their accuracy against transactions.
+
+The estimated net dollar gain is current complete inventory value minus the
+first complete valuation, minus confirmed external deposits, plus confirmed
+external withdrawals after that baseline. It is not tax profit, a percentage
+return, a time-weighted return, or realized profit. The gain is withheld if
+any post-baseline movement remains unreconciled or the price/balance state
+is incomplete or stale. Movements before the first complete valuation are
+outside the performance baseline. Price outages still preserve observed
+balance changes. Stale wallet snapshots do not create new observations.
+
+Use `history` for the full local JSON valuation history. The dashboard
+shows recent marks and detected movements. No new email alerts, orders,
+signing, live portfolio strategy, or transaction execution are enabled by
+this worker.
