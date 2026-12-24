@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rebalancium — Portfolio observatory</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/" aria-label="Rebalancium home"><span class="mark">R</span><span>rebalancium<span class="brand-dot">.</span></span></a>
+    <div class="nav-label">Workspace</div>
+    <nav aria-label="Dashboard navigation">
+      <a href="#overview" class="nav-active">Overview</a>
+      <a href="#allocation">Allocation</a>
+      <a href="#decisions">Decision history</a>
+      <a href="#market">Market health</a>
+    </nav>
+    <div class="sidebar-foot">
+      <span class="pill neutral">Paper trading</span>
+      <p>Preserve capital.<br>Participate in growth.<br>Minimize friction.</p>
+      <span id="version" class="muted small">0.20.0</span>
+    </div>
+  </aside>
+  <main>
+    <header class="topbar">
+      <div><h1>Portfolio observatory</h1><p class="muted">Individual paper accounts</p></div>
+      <div class="top-actions"><span id="connection" class="pill neutral" role="status">Connecting</span><button id="refresh" type="button">Refresh</button></div>
+    </header>
+    <div class="notice" id="notice" role="status">Loading local observations…</div>
+    <section id="overview" aria-labelledby="overview-title">
+      <div class="section-head"><h2 id="overview-title">Portfolios</h2><span id="updated" class="muted small"></span></div>
+      <div id="accounts" class="account-grid"></div>
+      <div class="detail-grid">
+        <article class="panel chart-panel">
+          <div class="panel-heading"><div><h2 id="chart-title">Portfolio value</h2><p class="muted small" id="chart-subtitle">Select a portfolio</p></div><div class="segmented" aria-label="Chart range"><button data-range="24" type="button">24h</button><button data-range="168" type="button">7d</button><button data-range="all" type="button" class="selected" aria-pressed="true">All</button></div></div>
+          <div class="chart-value"><strong id="nav-value">—</strong><span id="nav-return" class="muted">—</span></div>
+          <canvas id="equity-chart" aria-label="Historical simulated portfolio value" role="img"></canvas>
+          <p id="chart-caption" class="muted small">Hourly observations · USD equivalent</p>
+        </article>
+        <article class="panel" id="allocation">
+          <div class="panel-heading"><h2>Allocation</h2><span id="active-profile" class="pill neutral">—</span></div>
+          <canvas id="allocation-chart" aria-label="Cash, Bitcoin and Ethereum allocation" role="img"></canvas>
+          <div id="allocation-legend"></div>
+          <dl id="metrics" class="metrics"></dl>
+        </article>
+      </div>
+    </section>
+    <section id="decisions" aria-labelledby="decision-title">
+      <div class="section-head"><h2 id="decision-title">Decision history</h2><span id="decision-account" class="muted small"></span></div>
+      <div class="panel">
+        <div id="latest-decision" class="decision-summary muted">Waiting for the first scheduled decision.</div>
+        <div class="table-wrap">
+          <table><thead><tr><th>Signal (UTC)</th><th>Profile</th><th>Breadth</th><th>Gate</th><th>Target risk</th><th>Forecast vol.</th><th>Execution</th></tr></thead><tbody id="decision-rows"></tbody></table>
+        </div>
+      </div>
+      <article class="panel trades-panel"><div class="panel-heading"><h2>Simulated trades</h2><span id="trade-count" class="muted small">—</span></div>
+        <div class="table-wrap"><table><thead><tr><th>Close (UTC)</th><th>Asset</th><th>Side</th><th>Notional</th><th>Fee</th><th>Target weight</th></tr></thead><tbody id="trade-rows"></tbody></table></div>
+      </article>
+    </section>
+    <section id="market" aria-labelledby="market-title">
+      <div class="section-head"><h2 id="market-title">Market health</h2><span id="market-status" class="pill neutral">—</span></div>
+      <article class="panel market-panel">
+        <p id="market-note" class="muted small"></p>
+        <div id="providers" class="provider-grid"></div>
+        <dl id="market-metrics" class="market-metrics metrics"></dl>
+        <div class="table-wrap"><table><thead><tr><th>Asset</th><th>Binance</th><th>Bybit</th><th>OKX</th><th>Max deviation</th></tr></thead><tbody id="market-rows"></tbody></table></div>
+      </article>
+      <article class="panel trades-panel"><div class="panel-heading"><h2>Recent market events</h2></div>
+        <div class="table-wrap"><table><thead><tr><th>Observed (UTC)</th><th>Component</th><th>Previous</th><th>Current</th><th>Reason</th></tr></thead><tbody id="event-rows"></tbody></table></div>
+      </article>
+    </section>
+    <footer>Read-only local data. Simulated values are not real balances or executable market quotes.</footer>
+  </main>
+</body>
+</html>

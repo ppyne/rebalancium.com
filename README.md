@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.19.1 (market monitor; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.20.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -1682,3 +1682,70 @@ profitability. Keep monitoring beyond one year where possible and
 do not select new rules retrospectively from the same forward history.
 Profile changes are part of the individual account experiment; a
 controlled comparison of cash yield requires otherwise identical profiles.
+
+## Local portfolio observatory (0.20.0)
+
+The web dashboard reads the two default prospective paper sessions
+(`reports/paper-personal`, `reports/paper-productive`) and the independent
+market monitor (`reports/market-health/health.sqlite3`). It has no trading
+or profile-change endpoints and never runs the portfolio engine or polls
+exchanges itself. The existing cron jobs continue unmodified.
+
+```sh
+python3 scripts/dashboard.py
+```
+
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765) on the same host.
+To access it from another computer, keep the dashboard running on the Pi
+and open a separate SSH tunnel from your workstation:
+
+```sh
+ssh -N -L 8765:127.0.0.1:8765 USER@RASPBERRY_PI
+```
+
+Open the same localhost URL in the workstation browser. The service is
+intentionally bound to IPv4 loopback, with a fixed route allowlist and
+Host validation. No authentication is implemented; do not expose this
+prototype on the public Internet, via an unauthenticated reverse proxy,
+or on a shared untrusted host. The SSH tunnel uses the same local and
+remote port; a different port requires changing the server port as well.
+Stop the dashboard with Ctrl+C; stopping it does not stop cron or the
+paper experiments.
+
+Optional configuration:
+
+```sh
+python3 scripts/dashboard.py --port 8765 \
+    --session reports/paper-personal \
+    --session reports/paper-productive \
+    --market-db reports/market-health/health.sqlite3
+```
+
+The standard-library HTTP server serves only the three bundled static
+assets and a JSON view of configured reports. No npm, framework, CDN,
+database server, credentials or outside browser requests are required.
+The dashboard refreshes every 30 seconds; existing collected prices
+are not live quotes. The account selector and chart range can be
+changed without modifying a session.
+
+- Portfolio value and net return from the committed snapshot; initial
+  cash state is displayed as such before the first report exists.
+- Cash, BTC and ETH allocations, active/requested profile, fees, drawdown,
+  and skipped close hours. Cash APY is explicitly hypothetical.
+- Recent signal decisions (breadth, gate, volatility forecast, risk target,
+  and skip indicator) and separately the actual simulated trade legs.
+  A scheduled check does not imply a fill.
+- Provider prices, pairwise deviations, clock/response measurements,
+  hour coverage, and market state transitions. Shadow-monitor references
+  do not control portfolio execution.
+- Stale close, stale worker poll, missing or invalid snapshot, monitor
+  unavailable and HTTP refresh failure are displayed explicitly.
+  Older chart points are sampled (recent 168 hours kept intact), while
+  metrics come from the full engine summary.
+
+The reader checks the committed state pointer and report hashes, retries
+a race with snapshot rotation, and queries the SQLite monitor using a
+read-only connection. The dashboard does not read arbitrary filesystem
+paths supplied by HTTP clients or expose raw warm-up data. Keep the
+underlying reports private and backed up. This is a local observation
+interface, not the public rebalancium.com website.

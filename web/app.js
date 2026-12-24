@@ -1,0 +1,179 @@
+"use strict";
+const $ = id => document.getElementById(id);
+let data = null, selected = 0, range = "all", busy = false;
+const money = v => v == null || !Number.isFinite(Number(v)) ? "—" : new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:4}).format(Number(v));
+const pct = v => v == null || !Number.isFinite(Number(v)) ? "—" : Number(v).toFixed(2)+"%";
+const num = (v, digits=2) => v == null || !Number.isFinite(Number(v)) ? "—" : Number(v).toFixed(digits);
+const time = v => v ? v.replace("T"," ").replace("Z","") : "—";
+const label = s => (s || "unknown").replace(/^paper-/,"").replace(/[-_]/g," ");
+function node(tag,text,cls) {
+  const e=document.createElement(tag); if(text!=null)e.textContent=text; if(cls)e.className=cls; return e;
+}
+function badge(e,state) {
+  e.textContent=label(state);
+  e.className="pill "+(["ready","healthy","open"].includes(state)?"good":["degraded","fallback","partial","pending","stale","initializing"].includes(state)?"warn":["halted","unavailable","revised","offline"].includes(state)?"bad":"neutral");
+}
+function metric(dl,key,value) {
+  const wrap=node("div",null,"metric");
+  wrap.append(node("dt",key),node("dd",value));dl.append(wrap);
+}
+function row(tbody,values) {
+  const tr=node("tr"); values.forEach(v=>tr.append(node("td",v))); tbody.append(tr);
+}
+function empty(tbody,message,count) {
+  const tr=node("tr"),td=node("td",message,"muted"); td.colSpan=count;tr.append(td);tbody.append(tr);
+}
+function sign(v){return v>0?"positive":v<0?"negative":"muted";}
+function signed(v){return v==null?"—":(v>0?"+":"")+pct(v);}
+function accountState(s) {
+  return !s.available?"unavailable":s.status?.state==="halted"?"halted":s.stale||s.worker_stale?"stale":!s.snapshot_ready?"initializing":s.status?.state||"unknown";
+}
+function renderAccounts(){
+  const target=$("accounts");target.replaceChildren();
+  data.sessions.forEach((s,i)=>{
+    const card=node("button",null,"account-card"+(i===selected?" selected":""));
+    card.type="button";card.setAttribute("aria-pressed",String(i===selected));
+    card.addEventListener("click",()=>{selected=i;renderAccounts();renderAccount();});
+    const head=node("div",null,"account-head"),status=node("span");
+    badge(status,accountState(s));head.append(node("span",label(s.name),"account-name"),status);card.append(head);
+    if(!s.available){card.append(node("p",s.error,"muted small"));target.append(card);return;}
+    card.append(node("div",money(s.metrics.final_usd),"amount"),node("span",signed(s.metrics.return_pct)+ " since inception",sign(s.metrics.return_pct)));
+    const meta=node("div",null,"account-sub");
+    meta.append(node("span","Profile: "+label(s.active_profile)),node("span","Cash APY: "+pct(s.cash_apy)),node("span","Trades: "+s.metrics.trades));
+    card.append(meta);
+    if(s.requested_profile!==s.active_profile)card.append(node("div","Pending profile: "+label(s.requested_profile),"muted small"));
+    target.append(card);
+  });
+}
+function canvasSetup(id){
+  const c=$(id),r=c.getBoundingClientRect(),d=Math.min(window.devicePixelRatio||1,2);
+  c.width=Math.max(1,Math.round(r.width*d)); c.height=Math.max(1,Math.round(r.height*d));
+  const ctx=c.getContext("2d");ctx.scale(d,d);return {ctx,w:r.width,h:r.height};
+}
+function drawEquity(s){
+  const {ctx,w,h}=canvasSetup("equity-chart");
+  ctx.font="11px system-ui";ctx.fillStyle="#91a1b0";
+  if(!s?.available||!s.equity.length){ctx.fillText("No portfolio observations",16,24);return;}
+  const last=Date.parse(s.equity.at(-1).timestamp),points=s.equity.filter(p=>range==="all"||Date.parse(p.timestamp)>=last-Number(range)*3600000);
+  const a=Date.parse(points[0].timestamp),b=last;
+  let min=Math.min(...points.map(p=>p.nav)),max=Math.max(...points.map(p=>p.nav));
+  const pad=Math.max((max-min)*.12,Math.abs(max)*.001,.001);min-=pad;max+=pad;
+  const left=65,right=w-15,top=13,bottom=h-28;
+  if(right<=left)return;
+  const x=t=>left+(b===a?.5:(t-a)/(b-a))*(right-left);
+  const y=v=>bottom-(v-min)/(max-min)*(bottom-top);
+  ctx.strokeStyle="#283845";ctx.lineWidth=1;
+  for(let i=0;i<5;i++){
+    const v=min+(max-min)*i/4,yy=y(v);
+    ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(right,yy);ctx.stroke();
+    ctx.fillStyle="#91a1b0";ctx.textAlign="right";ctx.fillText(money(v),left-6,yy+4);
+  }
+  ctx.textAlign="left";ctx.fillText(new Date(a).toISOString().slice(5,16).replace("T"," "),left,bottom+20);
+  if(a!==b){ctx.textAlign="right";ctx.fillText(new Date(b).toISOString().slice(5,16).replace("T"," "),right,bottom+20);}
+  ctx.textAlign="left";ctx.strokeStyle="#52d8b0";ctx.lineWidth=2;
+  if(points.length>1){
+    const gradient=ctx.createLinearGradient(0,top,0,bottom);
+    gradient.addColorStop(0,"#52d8b038");gradient.addColorStop(1,"#52d8b003");
+    ctx.beginPath();ctx.moveTo(x(a),bottom);
+    points.forEach(p=>ctx.lineTo(x(Date.parse(p.timestamp)),y(p.nav)));
+    ctx.lineTo(x(b),bottom);ctx.closePath();ctx.fillStyle=gradient;ctx.fill();
+    ctx.beginPath();points.forEach((p,i)=>{const xx=x(Date.parse(p.timestamp)),yy=y(p.nav);if(i)ctx.lineTo(xx,yy);else ctx.moveTo(xx,yy);});ctx.stroke();
+  }
+  ctx.beginPath();ctx.arc(x(b),y(points.at(-1).nav),4,0,Math.PI*2);ctx.fillStyle="#52d8b0";ctx.fill();
+}
+function drawAllocation(s){
+  const {ctx,w,h}=canvasSetup("allocation-chart");
+  if(!s?.available)return;
+  const colors={cash:"#52d8b0",BTC:"#e8ab68",ETH:"#70a6ed"};
+  const r=Math.min(w/2-8,h/2-8,62),cx=w/2,cy=h/2;
+  if(r<=0)return;
+  let angle=-Math.PI/2;
+  for(const key of ["cash","BTC","ETH"]){
+    const n=Math.max(0,s.allocation[key]||0),next=angle+n/100*Math.PI*2;
+    if(n){ctx.strokeStyle=colors[key];ctx.lineWidth=13;ctx.beginPath();ctx.arc(cx,cy,r-7,angle,next);ctx.stroke();}
+    angle=next;
+  }
+  ctx.fillStyle="#e7eef4";ctx.textAlign="center";ctx.font="bold 21px system-ui";ctx.fillText(pct(s.metrics.final_risky_pct),cx,cy+2);
+  ctx.fillStyle="#91a1b0";ctx.font="11px system-ui";ctx.fillText("Risky assets",cx,cy+19);
+}
+function renderAccount(){
+  const s=data?.sessions[selected];
+  const metrics=$("metrics"),legend=$("allocation-legend"),decisions=$("decision-rows"),trades=$("trade-rows");
+  [metrics,legend,decisions,trades].forEach(e=>e.replaceChildren());
+  $("chart-title").textContent=s?label(s.name)+" · value":"Portfolio value";
+  $("decision-account").textContent=s?label(s.name):"";
+  if(!s?.available){
+    $("chart-subtitle").textContent="Session unavailable";$("nav-value").textContent="—";$("nav-return").textContent="—";$("nav-return").className="muted";
+    $("chart-caption").textContent="No validated observations.";badge($("active-profile"),"unavailable");
+    $("latest-decision").textContent="No transaction or decision data available.";$("trade-count").textContent="—";
+    empty(decisions,"No data",7);empty(trades,"No data",6);drawEquity(s);drawAllocation(s);return;
+  }
+  $("chart-subtitle").textContent="Last close "+time(s.last_close)+" UTC"+(s.stale?" · stale":"");
+  $("nav-value").textContent=money(s.metrics.final_usd);$("nav-return").textContent=signed(s.metrics.return_pct);$("nav-return").className=sign(s.metrics.return_pct);
+  badge($("active-profile"),s.active_profile);
+  $("chart-caption").textContent=s.equity_count+" hourly observations · USD equivalent"+(s.equity_count>s.equity.length?" · older points sampled":"");
+  for(const k of ["cash","BTC","ETH"]){
+    const item=node("div",null,"legend-item"),dot=node("span",null,"dot "+k);
+    item.append(dot,node("span",k==="cash"?"Cash":k),node("strong",pct(s.allocation[k])));legend.append(item);
+  }
+  metric(metrics,"Cash balance",money(s.metrics.final_cash));metric(metrics,"Max drawdown",pct(s.metrics.max_drawdown_pct));
+  metric(metrics,"Fees paid",money(s.metrics.fees_usd));metric(metrics,"Cash APY (hypothetical)",pct(s.cash_apy));
+  metric(metrics,"Fixed / variable fee",money(s.fixed_fee)+" / "+num(s.fee_bps,1)+" bps");
+  metric(metrics,"Missed close hours",String(s.skipped_hours));metric(metrics,"Requested profile",label(s.requested_profile));
+  if(s.status?.error)metric(metrics,"Last error",s.status.error);
+  const last=s.decisions[0];
+  $("latest-decision").textContent=last?
+    (last.skipped?"Latest scheduled execution was skipped. ":last.gate_open?"Latest market gate is open. ":"Latest market gate is closed. ")
+    +"Risky target "+pct(last.target_risky)+". Actual fills depend on the execution rules; see the trade journal."
+    :"Waiting for the first scheduled decision.";
+  s.decisions.forEach(d=>row(decisions,[time(d.signal_timestamp),label(d.profile),pct(d.breadth),d.gate_open?"Open":"Closed",pct(d.target_risky),pct(d.forecast_vol),d.skipped?"Skipped":"Evaluated"]));
+  if(!s.decisions.length)empty(decisions,"No scheduled decision recorded yet.",7);
+  $("trade-count").textContent=s.metrics.trades+" executed legs";
+  s.trades.forEach(t=>row(trades,[time(t.timestamp),t.asset,label(t.side),money(t.notional),money(t.fee),pct(t.target_weight_pct)]));
+  if(!s.trades.length)empty(trades,"No simulated transactions yet.",6);
+  drawEquity(s);drawAllocation(s);
+}
+function renderMarket(){
+  const m=data.market,providers=$("providers"),metrics=$("market-metrics"),rows=$("market-rows"),events=$("event-rows");
+  [providers,metrics,rows,events].forEach(e=>e.replaceChildren());
+  if(!m.available){badge($("market-status"),"unavailable");$("market-note").textContent=m.error;empty(rows,"No market observations.",5);empty(events,"No events.",5);return;}
+  const last=m.latest;badge($("market-status"),last.stale?"stale":last.state);
+  $("market-note").textContent="Shadow monitor · "+time(last.target_close)+" UTC · "+label(last.reason)+" · reference "+(last.reference_usable_now?label(last.selected_provider):"not usable now");
+  for(const n of ["binance","bybit","okx"]){
+    const p=last.providers[n],card=node("div",null,"provider"),head=node("div",null,"provider-title"),state=node("span");
+    badge(state,p.state);head.append(node("strong",n),state);card.append(head,node("p",num(p.elapsed_ms/1000,2)+" s · clock "+num(p.clock_skew_seconds,3)+" s","muted"));
+    Object.entries(p.errors||{}).forEach(([k,v])=>card.append(node("p",k+": "+v,"muted")));providers.append(card);
+  }
+  metric(metrics,"Usable hour coverage",pct(m.coverage_pct));metric(metrics,"Observed hours",m.observed_hours+" / "+m.expected_hours);
+  metric(metrics,"Total polls",Object.values(m.poll_states).reduce((a,b)=>a+b,0));metric(metrics,"Halted polls",m.poll_states.halted||0);
+  for(const asset of ["BTC","ETH","BNB","SOL"]){
+    const deviations=Object.values(last.pairs).map(p=>p.deviation_bps[asset]).filter(v=>v!=null);
+    row(rows,[asset,...["binance","bybit","okx"].map(n=>last.providers[n].prices[asset]??"—"),deviations.length?num(Math.max(...deviations),3)+" bps":"—"]);
+  }
+  m.events.forEach(e=>row(events,[time(e.timestamp),label(e.component),label(e.previous),label(e.current),e.reason]));
+  if(!m.events.length)empty(events,"No events.",5);
+}
+async function refresh(){
+  if(busy)return;busy=true;$("refresh").disabled=true;
+  try{
+    const response=await fetch("/api/dashboard",{cache:"no-store"});
+    if(!response.ok)throw Error("HTTP "+response.status);
+    data=await response.json();if(selected>=data.sessions.length)selected=0;
+    $("version").textContent=data.version;$("updated").textContent="Updated "+time(data.generated_at)+" UTC";
+    badge($("connection"),"connected");
+    $("notice").className="notice";
+    $("notice").textContent="Paper trading only · Public market data · No orders or wallet access. Refreshes every 30 seconds.";
+    renderAccounts();renderAccount();renderMarket();
+  }catch(err){
+    badge($("connection"),"offline");$("notice").className="notice error";
+    $("notice").textContent="Dashboard refresh failed: "+err.message+(data?". Showing previous, potentially stale observations.":"");
+  }finally{busy=false;$("refresh").disabled=false;}
+}
+$("refresh").addEventListener("click",refresh);
+document.querySelectorAll("[data-range]").forEach(b=>b.addEventListener("click",()=>{
+  range=b.dataset.range;document.querySelectorAll("[data-range]").forEach(x=>{x.classList.toggle("selected",x===b);x.setAttribute("aria-pressed",String(x===b));});
+  if(data)drawEquity(data.sessions[selected]);
+}));
+document.querySelectorAll("nav a").forEach(a=>a.addEventListener("click",()=>{document.querySelectorAll("nav a").forEach(x=>x.classList.toggle("nav-active",x===a));}));
+window.addEventListener("resize",()=>{if(data){drawEquity(data.sessions[selected]);drawAllocation(data.sessions[selected]);}});
+refresh();setInterval(()=>{if(!document.hidden)refresh();},30000);

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20.0 - 2026-12-24
+
+- Add a local read-only portfolio and market-health web dashboard with native HTML, CSS and JavaScript.
+- Read committed, checksum-verified paper snapshots and the market database without modifying them.
+- Show portfolio value, allocations, decisions, trades, stale states, market providers and incident history.
+- Restrict HTTP to loopback and explicit routes; retain the frozen 0.18.0 engine.
+
 ## 0.19.1 - 2026-12-24
 
 - Close SQLite monitor connections explicitly on success and failure.
