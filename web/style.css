@@ -15,7 +15,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 button[disabled] { opacity: .6; cursor: wait; }
 .sidebar { position: fixed; inset: 0 auto 0 0; width: 218px; padding: 28px 20px; background: var(--sidebar); border-right: 1px solid var(--border); display: flex; flex-direction: column; }
 .brand { display: flex; align-items: center; gap: 9px; font-size: 19px; font-weight: 750; letter-spacing: -.05em; }
-.mark { display: grid; place-items: center; width: 34px; height: 34px; flex: none; background: var(--accent); border-radius: 8px; color: #0f2924; font-size: 23px; font-weight: 850; }
+.mark { display: block; width: 34px; height: 34px; flex: none; }
 .brand-dot { color: var(--accent); }
 .nav-label { margin: 48px 9px 10px; text-transform: uppercase; letter-spacing: .13em; color: var(--muted); font-size: 10px; }
 nav { display: grid; gap: 5px; }

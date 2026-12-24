@@ -25,7 +25,8 @@ else:
 WEB=Path(__file__).resolve().parents[1]/"web"
 STATIC={"/":("index.html","text/html; charset=utf-8"),
         "/style.css":("style.css","text/css; charset=utf-8"),
-        "/app.js":("app.js","text/javascript; charset=utf-8")}
+        "/app.js":("app.js","text/javascript; charset=utf-8"),
+        "/rebalancium.svg":("rebalancium.svg","image/svg+xml")}
 METRICS=("initial_usd","final_usd","return_pct","max_drawdown_pct","trades",
          "fees_usd","final_cash","final_risky_pct","turnover_usd","rejected_legs",
          "full_cash_time_pct","realized_vol_pct","max_underwater_days")
@@ -183,13 +184,13 @@ def read_market(path,now):
 
 def payload(sessions,market,now=None):
     now=int(time.time()) if now is None else now
-    return dict(version="0.20.1",mode="paper_only",generated_at=stamp(now),
+    return dict(version="0.20.2",mode="paper_only",generated_at=stamp(now),
                 sessions=[read_session(folder,now) for folder in sessions],
                 market=read_market(market,now))
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version="RebalanciumDashboard/0.20.1"
+    server_version="RebalanciumDashboard/0.20.2"
 
     def setup(self):
         super().setup()

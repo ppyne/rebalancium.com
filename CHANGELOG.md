@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.20.2 - 2026-12-24
+
+- Add the approved three-ring mint and dark blue SVG logo to the observatory and browser favicon.
+- Serve the self-contained logo on an explicit static route; retain dashboard security and the frozen engine.
+
 ## 0.20.1 - 2026-12-24
 
 - Add opt-in IPv4 LAN binding and explicit HTTP Host allowlist for direct local network access.

@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.20.1 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.20.2 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -1740,8 +1740,10 @@ python3 scripts/dashboard.py --port 8765 \
     --market-db reports/market-health/health.sqlite3
 ```
 
-The standard-library HTTP server serves only the three bundled static
-assets and a JSON view of configured reports. No npm, framework, CDN,
+The standard-library HTTP server serves only the four bundled static
+assets and a JSON view of configured reports. The bundled Rebalancium
+SVG mark (mint `#52D8B0` and dark blue `#00008B`) doubles as the favicon.
+No npm, framework, CDN,
 database server, credentials or outside browser requests are required.
 The dashboard refreshes every 30 seconds; existing collected prices
 are not live quotes. The account selector and chart range can be
