@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.0 - 2026-12-24
+
+- Add an independent Binance, Bybit and OKX hourly market-health monitor.
+- Compare exact settled closes, require unambiguous complete-venue agreement, and detect revisions.
+- Persist poll history, incident transitions, policy and hourly coverage in SQLite.
+- Keep the 0.18.0 engine and existing paper sessions unchanged.
+
 ## 0.18.0 - 2026-12-24
 
 - Add prospective individual paper sessions with public hourly market data and pinned engine.

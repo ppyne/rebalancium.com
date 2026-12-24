@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.18.0 | **License:** BSD-3-Clause |
+**Version:** 0.19.0 (market monitor; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -1587,3 +1587,98 @@ a hypothetical fixed `--cash-apy 2` or `--cash-apy 4`. Yield compounds by
 elapsed time, including in the cash benchmark. This is a scenario input,
 not measured lending APY or an actual deposit. A live yield series,
 protocol fees, depeg and withdrawal availability need separate validation.
+
+## Market data reliability (0.19.0)
+
+This release adds an independent **shadow monitor**, not a new portfolio
+algorithm. The C++ engine and 0.18.0 paper session code remain unchanged.
+Do not clean/rebuild/replace the pinned executable of a running paper
+session unless the resulting SHA-256 is identical. Existing sessions
+continue to use Binance alone; the monitor never modifies their state or
+feeds them alternative candles. Production integration requires separately
+qualified data-source transitions to avoid artificial returns or signal
+changes.
+
+The monitor compares settled hourly spot USDT closing prices for BTC,
+ETH, BNB and SOL from three independent venue APIs:
+[Binance](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md),
+[Bybit](https://bybit-exchange.github.io/docs/v5/market/kline) and
+[OKX](https://www.okx.com/docs-v5/en/).
+The public endpoints require no credentials. Each venue clock must be
+within two minutes of local UTC and the target close must have settled
+for 60 seconds. A missing, malformed, duplicate or unconfirmed candle
+is not substituted with a different hour. Requests use bounded timeouts,
+and venues are queried in parallel. Regional endpoint accessibility and
+symbol availability must be verified on the deployment machine.
+
+The default hypothesis is a maximum symmetric price deviation of 50
+basis points (0.5%) for **each** asset. This is a configurable engineering
+threshold, not an empirically validated execution tolerance.
+All four asset prices must come from the same complete venue;
+no mixed-venue portfolio reference is published. The policy is:
+
+| State | Condition | Reference |
+| --- | --- | --- |
+| healthy | All three complete venues pairwise agree | Binance |
+| degraded | Unique complete agreeing pair includes Binance | Binance |
+| fallback | Unique complete agreeing pair excludes Binance | Bybit |
+| halted | Fewer than two complete venues agree, ambiguous pair agreement, or hour/clock changed during poll | None |
+
+A repeated finalized candle that changes is marked as revised and that
+venue is excluded for the hour. The raw observed prices and errors
+remain recorded; a later return to the original price does not erase
+the revision. Cross-venue agreement does not prove that the underlying
+prices are correct: correlated sources, stablecoin depegs, liquidity,
+market fragmentation and venue-specific outages remain possible.
+There is no trading or wallet access, nor automatic liquidation.
+
+```sh
+python3 scripts/market_health.py poll
+python3 scripts/market_health.py status
+python3 scripts/market_health.py summary
+python3 scripts/market_health.py events --limit 20
+python3 scripts/market_health.py history --limit 10
+```
+
+The SQLite database defaults to `reports/market-health/health.sqlite3`.
+It stores every poll, each provider's raw closing price strings and
+errors, deviations, selected reference, policy and state transitions.
+A lock prevents concurrent poll writers. Use `--db PATH` before the
+subcommand to start a separate experiment, for example to compare
+`poll --max-deviation-bps 25`. The policy is pinned per database.
+The status command marks the last observation stale if its settled hour
+is no longer current, the last poll is older than 15 minutes or the
+local clock moved backwards. A stale historical reference is not usable now.
+Polling failures return nonzero when no unambiguous reference exists.
+
+Coverage reports count distinct observed hours and hours with a usable
+reference at least once, relative to elapsed settled hours from the
+first observation. Missing hours are not backfilled, and the counts
+are not a continuous uptime SLA or evidence of trading availability.
+Poll states and provider states are also counted separately.
+A filesystem/database failure cannot be recorded in that same database;
+the process exits nonzero and the cron log is the external record.
+
+After a successful manual poll, schedule an independent task every
+five minutes (replace USER with the local account name):
+
+```sh
+2-59/5 * * * * cd /home/USER/dev/rebalancium.com && python3 scripts/market_health.py poll >> reports/market-health/poll.log 2>&1
+```
+
+The two-minute offset avoids polling simultaneously with the existing
+paper sessions and gives the exchanges time to finalize each hourly
+close. Do not delete the database while polling. Back up the SQLite
+database consistently (SQLite backup API or stopped monitor with its
+sidecar files); rotate the cron log if it becomes large.
+
+### Forward validation milestones
+
+Keep the original paper sessions running with their frozen engine and
+recorded profile requests. Review technical health at 7 and 30 days,
+then prospective allocation, net returns, drawdowns and transaction costs
+at 3, 6 and 12 months. A year is a review checkpoint, not a proof of
+profitability. Keep monitoring beyond one year where possible and
+do not select new rules retrospectively from the same forward history.
+Profile changes are part of the individual account experiment; a
+controlled comparison of cash yield requires otherwise identical profiles.
