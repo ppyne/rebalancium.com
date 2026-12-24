@@ -7,6 +7,7 @@ from datetime import datetime
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
+import ipaddress
 import json
 import math
 from pathlib import Path
@@ -182,13 +183,13 @@ def read_market(path,now):
 
 def payload(sessions,market,now=None):
     now=int(time.time()) if now is None else now
-    return dict(version="0.20.0",mode="paper_only",generated_at=stamp(now),
+    return dict(version="0.20.1",mode="paper_only",generated_at=stamp(now),
                 sessions=[read_session(folder,now) for folder in sessions],
                 market=read_market(market,now))
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version="RebalanciumDashboard/0.20.0"
+    server_version="RebalanciumDashboard/0.20.1"
 
     def setup(self):
         super().setup()
@@ -210,8 +211,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         # Reject arbitrary Host values (including DNS rebinding to loopback).
-        port=self.server.server_port
-        if self.headers.get("Host") not in (f"127.0.0.1:{port}",f"localhost:{port}"):
+        hosts=self.headers.get_all("Host",[])
+        if len(hosts)!=1 or hosts[0].lower() not in self.server.allowed_hosts:
             self.send_content(403,b"Forbidden host","text/plain")
             return
         if self.path in STATIC:
@@ -230,22 +231,45 @@ class Handler(BaseHTTPRequestHandler):
         self.send_content(405,b"Read-only dashboard","text/plain")
 
 
-def server(port,sessions,market):
-    http=ThreadingHTTPServer(("127.0.0.1",port),Handler)
+def server(port,sessions,market,listen="127.0.0.1",allow_hosts=()):
+    address=ipaddress.IPv4Address(listen)
+    names=set()
+    for name in allow_hosts:
+        if len(name)>253 or not all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?",label)
+                                    for label in name.split(".")):
+            raise ValueError("Allowed hosts must be IPv4 addresses or DNS names without a port")
+        names.add(name.lower())
+    if not address.is_loopback and not names:
+        raise ValueError("Non-loopback listening requires at least one explicit --allow-host")
+    if address.is_loopback:
+        names.update((str(address),"localhost"))
+    http=ThreadingHTTPServer((str(address),port),Handler)
     http.sessions=tuple(sessions)
     http.market=market
+    http.allowed_hosts={f"{name}:{http.server_port}" for name in names}
+    if http.server_port==80:
+        http.allowed_hosts.update(names)
     return http
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",type=int,default=8765)
+    parser.add_argument("--listen",default="127.0.0.1",help="IPv4 bind address; loopback by default")
+    parser.add_argument("--allow-host",action="append",default=[],help="Allowed HTTP Host name without port; repeat as needed")
     parser.add_argument("--session",type=Path,action="append",help="Repeat for selected local session directories")
     parser.add_argument("--market-db",type=Path,default=Path("reports/market-health/health.sqlite3"))
     args=parser.parse_args()
     sessions=args.session or [Path("reports/paper-personal"),Path("reports/paper-productive")]
-    with server(args.port,[p.resolve() for p in sessions],args.market_db.resolve()) as http:
-        print(f"Visit http://127.0.0.1:{http.server_port} (local read-only; use SSH tunneling remotely)",flush=True)
+    try:
+        http=server(args.port,[p.resolve() for p in sessions],args.market_db.resolve(),args.listen,args.allow_host)
+    except (ValueError,OSError) as exc:
+        parser.error(str(exc))
+    with http:
+        if not ipaddress.IPv4Address(args.listen).is_loopback:
+            print("Warning: unauthenticated, unencrypted read-only LAN access; use only on a trusted network.",flush=True)
+        for host in sorted(http.allowed_hosts):
+            print(f"Visit http://{host}",flush=True)
         try:
             http.serve_forever()
         except KeyboardInterrupt:

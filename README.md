@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.20.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.20.1 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -1704,13 +1704,32 @@ ssh -N -L 8765:127.0.0.1:8765 USER@RASPBERRY_PI
 ```
 
 Open the same localhost URL in the workstation browser. The service is
-intentionally bound to IPv4 loopback, with a fixed route allowlist and
+bound to IPv4 loopback by default, with a fixed route allowlist and
 Host validation. No authentication is implemented; do not expose this
 prototype on the public Internet, via an unauthenticated reverse proxy,
 or on a shared untrusted host. The SSH tunnel uses the same local and
 remote port; a different port requires changing the server port as well.
 Stop the dashboard with Ctrl+C; stopping it does not stop cron or the
 paper experiments.
+
+### Trusted LAN access (0.20.1)
+
+For direct access from a trusted private network, explicitly opt in to an
+IPv4 listening address and a DNS Host name without a port:
+
+```sh
+python3 scripts/dashboard.py --listen 0.0.0.0 --allow-host trixie.local
+```
+
+Open `http://trixie.local:8765`. Local mDNS or DNS name resolution must
+already work. Where possible, bind the specific private IPv4 address
+instead of `0.0.0.0` (which listens on all IPv4 interfaces).
+Repeat `--allow-host` to allow another name or address. This is Host
+validation, not client authentication or an IP access control. HTTP
+is unencrypted; any reachable client supplying the allowed Host
+can read configured reports. Do not forward the port to the Internet
+or expose it on an untrusted network; use your host firewall to restrict
+access as needed. Loopback and SSH tunnel access remain the default.
 
 Optional configuration:
 

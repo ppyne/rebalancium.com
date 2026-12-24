@@ -109,3 +109,28 @@ class DashboardTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 th.join()
+
+    def test_explicit_lan_host(self):
+        with self.assertRaises(ValueError):
+            dashboard.server(0,[],self.root/"absent.sqlite3",listen="0.0.0.0")
+        with self.assertRaises(ValueError):
+            dashboard.server(0,[],self.root/"absent.sqlite3",listen="0.0.0.0",allow_hosts=["evil:8765"])
+        with dashboard.server(0,[self.session],self.root/"absent.sqlite3",
+                              listen="0.0.0.0",allow_hosts=["trixie.local"]) as server:
+            self.assertEqual(server.server_address[0],"0.0.0.0")
+            thread=threading.Thread(target=server.serve_forever,daemon=True)
+            thread.start()
+            try:
+                for host,expected in (("trixie.local",200),("TRIXIE.LOCAL",200),
+                                      ("arbitrary.example",403),("127.0.0.1",403)):
+                    c=http.client.HTTPConnection("127.0.0.1",server.server_port,timeout=3)
+                    try:
+                        c.request("GET","/",headers={"Host":f"{host}:{server.server_port}"})
+                        reply=c.getresponse()
+                        self.assertEqual(reply.status,expected)
+                        reply.read()
+                    finally:
+                        c.close()
+            finally:
+                server.shutdown()
+                thread.join()

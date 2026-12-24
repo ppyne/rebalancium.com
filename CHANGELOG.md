@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.20.1 - 2026-12-24
+
+- Add opt-in IPv4 LAN binding and explicit HTTP Host allowlist for direct local network access.
+- Keep loopback as default, reject unspecified LAN host names, and test the LAN access policy.
+
 ## 0.20.0 - 2026-12-24
 
 - Add a local read-only portfolio and market-health web dashboard with native HTML, CSS and JavaScript.
