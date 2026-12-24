@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.1 - 2026-12-24
+
+- Close SQLite monitor connections explicitly on success and failure.
+- Add connection lifecycle regression coverage for Python 3.13 ResourceWarning.
+
 ## 0.19.0 - 2026-12-24
 
 - Add an independent Binance, Bybit and OKX hourly market-health monitor.

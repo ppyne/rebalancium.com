@@ -1,6 +1,7 @@
 import copy
 from pathlib import Path
 import tempfile
+import sqlite3
 import unittest
 from unittest.mock import patch
 
@@ -94,6 +95,18 @@ class MarketHealthTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     health.record(db,altered)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM polls").fetchone()[0],5)
+
+    def test_database_closed_even_on_exception(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(RuntimeError,"simulated failure"):
+                with health.connect(Path(tmp)/"test.sqlite3") as db:
+                    raise RuntimeError("simulated failure")
+            with self.assertRaises(sqlite3.ProgrammingError):
+                db.execute("SELECT 1")
+            with health.connect(Path(tmp)/"test.sqlite3") as db:
+                self.assertEqual(db.execute("SELECT 1").fetchone()[0],1)
+            with self.assertRaises(sqlite3.ProgrammingError):
+                db.execute("SELECT 1")
 
     def test_hour_boundary_halts(self):
         with patch.object(health.time,"time",side_effect=[3700,7300]),patch.object(health,"provider_poll",return_value=venue()):

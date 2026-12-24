@@ -2,6 +2,7 @@
 """Read-only multi-venue market health monitor; never drives paper or real orders."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from decimal import Decimal
 import fcntl
 from itertools import combinations
@@ -38,7 +39,7 @@ def cutoff(now):
 
 def request(provider, endpoint, **params):
     url = PROVIDERS[provider]+endpoint+("?" + urlencode(params) if params else "")
-    with urlopen(Request(url, headers={"User-Agent":"Rebalancium-MarketHealth/0.19.0"}),
+    with urlopen(Request(url, headers={"User-Agent":"Rebalancium-MarketHealth/0.19.1"}),
                  timeout=8) as response:
         return json.load(response)
 
@@ -181,21 +182,25 @@ def collect(max_bps):
                 max_deviation_bps=max_bps,**result)
 
 
+@contextmanager
 def connect(path):
     db=sqlite3.connect(path,timeout=10)
-    db.row_factory=sqlite3.Row
-    db.executescript("""
-    PRAGMA journal_mode=WAL;
-    PRAGMA synchronous=FULL;
-    CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS polls (id INTEGER PRIMARY KEY, observed_at INTEGER NOT NULL,
-        target INTEGER NOT NULL, state TEXT NOT NULL, payload TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS polls_target ON polls(target);
-    CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, poll_id INTEGER NOT NULL,
-        observed_at INTEGER NOT NULL, component TEXT NOT NULL, previous TEXT, current TEXT NOT NULL,
-        reason TEXT NOT NULL);
-    """)
-    return db
+    try:
+        db.row_factory=sqlite3.Row
+        db.executescript("""
+        PRAGMA journal_mode=WAL;
+        PRAGMA synchronous=FULL;
+        CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS polls (id INTEGER PRIMARY KEY, observed_at INTEGER NOT NULL,
+            target INTEGER NOT NULL, state TEXT NOT NULL, payload TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS polls_target ON polls(target);
+        CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, poll_id INTEGER NOT NULL,
+            observed_at INTEGER NOT NULL, component TEXT NOT NULL, previous TEXT, current TEXT NOT NULL,
+            reason TEXT NOT NULL);
+        """)
+        yield db
+    finally:
+        db.close()
 
 
 def record(db,result):
