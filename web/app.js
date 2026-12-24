@@ -11,7 +11,7 @@ function node(tag,text,cls) {
 }
 function badge(e,state) {
   e.textContent=label(state);
-  e.className="pill "+(["ready","healthy","open"].includes(state)?"good":["degraded","fallback","partial","pending","stale","initializing"].includes(state)?"warn":["halted","unavailable","revised","offline"].includes(state)?"bad":"neutral");
+  e.className="pill "+(["ready","healthy","open","sufficient"].includes(state)?"good":["degraded","fallback","partial","pending","stale","initializing"].includes(state)?"warn":["halted","unavailable","revised","offline","insufficient"].includes(state)?"bad":"neutral");
 }
 function metric(dl,key,value) {
   const wrap=node("div",null,"metric");
@@ -226,7 +226,25 @@ function renderWallets(){
     }
     card.append(dl);
     if(w.snapshot)card.append(node("p","Block "+w.snapshot.block+" · "+new Date(w.snapshot.timestamp*1000).toISOString()+" · Unfinalized","muted small"));
-    card.append(node("p","Partial token inventory, not total portfolio value. Gas budget not estimated yet. Strategy and email notifications not connected.","muted small"));
+    card.append(node("p","Partial token inventory, not total portfolio value. Live portfolio strategy not connected.","muted small"));
+    const gas=w.gas||{state:"not_configured"},g=gas.snapshot;
+    card.append(node("h3","Gas reserve"));
+    const gs=node("span");
+    badge(gs,offline?"offline":gas.state);card.append(gs);
+    if(g){
+      const metrics=node("dl",null,"metrics");
+      metric(metrics,"Native ETH",g.balance_eth);
+      metric(metrics,"Planning reserve (ETH)",g.budget_eth);
+      metric(metrics,"Estimated shortfall (ETH)",g.shortfall_eth);
+      metric(metrics,"Estimated ETH per operation",g.per_tx_eth);
+      metric(metrics,"Estimated operations with safety margin",String(g.planning_operations));
+      card.append(metrics);
+      card.append(node("p","Planning estimate · "+gas.config.operations+" operations · "+gas.config.safety+"× safety · "+new Date(g.timestamp*1000).toISOString()+" · Not a swap quote.","muted small"));
+    }
+    if(gas.state==="unavailable"&&g)card.append(node("p","Previous estimate retained; do not rely on it.","muted small"));
+    if(gas.status?.error)card.append(node("p",gas.status.error,"muted small"));
+    if(gas.status?.mail_error)card.append(node("p",gas.status.mail_error,"muted small"));
+    if(gas.notifications_enabled)card.append(node("p","Gas email alerts enabled"+(gas.alert_state==="pending"?" · Pending submission":""),"muted small"));
     if(w.status.provider)card.append(node("p","RPC: "+w.status.provider,"muted small"));
     for(const a of w.status.fallback_attempts||[])card.append(node("p",a.provider+" · "+a.stage+" · "+a.reason,"muted small"));
     if(w.status.error)card.append(node("p",w.status.error,"muted small"));

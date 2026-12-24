@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.25.2 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.26.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -1914,9 +1914,10 @@ Other reference contracts: [WBTC Ethereum](https://www.wbtc.network/transparency
 [cbETH](https://www.coinbase.com/price/coinbase-wrapped-staked-eth).
 These identities do not establish liquidity, safe redemption or execution
 suitability. Validate actual quotes and bridge/custody risks before any
-future manual or automatic trading feature. No gas budget is estimated,
-no valuation of staking derivatives is implemented and no real-wallet
-strategy or notification is activated by this release.
+future manual or automatic trading feature. This 0.25.0 release did not
+estimate gas budgets or activate real-wallet strategy or notifications.
+Staking derivative valuation remains unimplemented; see the gas reserve
+monitoring section for the newer independent gas worker.
 
 ### RPC resilience and diagnostics (0.25.1)
 
@@ -1984,3 +1985,50 @@ supersedes a pending one. A crash or uncertain mail-agent submission
 before acknowledgment can still cause duplicates or uncertain delivery;
 this is not exactly-once delivery. Local mail-agent acceptance is not
 proof of inbox receipt. The existing paper alert worker is unchanged.
+
+### Native gas reserve monitoring (0.26.0)
+
+The independent read-only gas worker uses the wallet's network and native ETH
+balance. It never signs, sends or constructs a real transaction. Initialize
+once, optionally enabling mail via the wallet's locally configured recipient:
+
+```sh
+python3 scripts/gas_reserve.py --session reports/selfcustody-ledger init \
+    --from sender@example.com --operations 20 --safety 3 \
+    --gas-units 300000 --tx-bytes 512
+python3 scripts/gas_reserve.py --session reports/selfcustody-ledger update
+python3 scripts/gas_reserve.py --session reports/selfcustody-ledger status
+```
+
+Use a real locally configured SMTP sender. Without `--from`, the worker only
+observes. Schedule `update` every five minutes using the same private session
+and RPC environment as wallet observation. A separate lock and atomic state
+file `gas.json` avoid interfering with wallet polling. The dashboard exposes
+only the monitoring projection, not the address or email configuration.
+Use `configure --operations 10 --min-eth 0.0001` to change the planning
+parameters without resetting the notification journal.
+
+The required reserve is the greater of the configured minimum ETH (default
+zero) and the configured transaction count times estimated transaction fee
+times safety multiplier. Each operation represents one transaction, not one
+rebalance: approvals and swaps can require separate transactions. All arithmetic
+is in integer wei. Ethereum uses RPC gas price times configured gas units.
+Base adds the GasPriceOracle L1 size-based estimate and operator fee.
+Arbitrum adds the full gas estimate for a deterministic zero-value data-bearing
+probe to the assumed execution gas because the estimate includes L1 posting
+costs; this intentionally also counts the probe's intrinsic execution.
+The model is a planning proxy, not a guaranteed bound or executable quote.
+Gas price, data fees, route, actual calldata size, approvals, and network
+conditions can differ. The gas price quote is current, not historically pinned
+to the balance block. Wrapped ETH does not pay native gas.
+
+A fresh insufficient observation sends one warning, and a fresh sufficient
+observation after a notified shortage sends one recovery email. Repeated
+observations of the same state do not send mail. A failed submission retains
+its pending event and stable Message-ID for retry while the shortage remains.
+A crash after local submission but before checkpointing can repeat the same
+Message-ID; local mail acceptance is not proof of delivery. Stale or failed
+RPC observations retain the prior estimate, show unavailable, and send no
+gas-state email. The default Base fallback and custom RPC configuration
+match wallet polling. Actual swap estimates and live allocation proposals
+are not connected yet.

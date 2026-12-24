@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.26.0 - 2026-12-24
+
+- Add read-only native ETH planning budgets with chain-specific fee models.
+- Display current reserve sufficiency, estimated shortfall and unavailable observations.
+- Add opt-in shortage and recovery emails with persistent transition suppression and retry.
+- No transaction submission, actual swap quotes or live trade proposals.
+
 ## 0.25.2 - 2026-12-24
 
 - Add persistent material-change comparison and notification journal with configurable tolerances.

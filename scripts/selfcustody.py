@@ -71,7 +71,7 @@ def asset_arguments(parser, defaults=False):
 
 
 MAX_AGE = 900
-METHODS = {"eth_chainId", "eth_getBlockByNumber", "eth_getBalance", "eth_call"}
+METHODS = {"eth_chainId", "eth_getBlockByNumber", "eth_getBalance", "eth_call", "eth_gasPrice", "eth_estimateGas"}
 # Fail over only during chain-ID probing, before sending a wallet address.
 BASE_FALLBACK = "https://mainnet.base.org"
 SAFE_VALIDATION = {
@@ -107,7 +107,7 @@ def safe_error(exc):
     return "invalid or incomplete RPC response"
 
 
-def provider_poll(state, now, override=None):
+def provider_poll(state, now, override=None, observer=None):
     network = state["network"]
     default = NETWORKS[network][2]
     if override is not None:
@@ -132,14 +132,14 @@ def provider_poll(state, now, override=None):
         def call(method, params):
             nonlocal stage
             stage = method
-            if method == "eth_call":
+            if method == "eth_call" and observer is None:
                 symbol = next((name for name, (contract, _) in tokens(network).items()
                                if contract == params[0]["to"]), "registered token")
                 stage += " " + symbol
                 stage += " decimals" if params[0]["data"] == "0x313ce567" else " balance"
             return probe if method == "eth_chainId" else rpc(url, method, params)
         try:
-            snapshot = observe(state, call, now)
+            snapshot = (observer or observe)(state, call, now)
             return snapshot, dict(state="ready", observed_at=stamp(now), provider=provider,
                                   fallback_attempts=attempts)
         except RPC_ERRORS as exc:
@@ -152,7 +152,7 @@ def rpc(url, method, params):
         raise ValueError("RPC method not permitted")
     req = Request(url, data=json.dumps(dict(jsonrpc="2.0", id=1, method=method,
                                            params=params)).encode(),
-                  headers={"Content-Type": "application/json", "User-Agent": "Rebalancium/0.25.1", "Accept": "application/json"})
+                  headers={"Content-Type": "application/json", "User-Agent": "Rebalancium/0.26.0", "Accept": "application/json"})
     with urlopen(req, timeout=15) as response:
         result = json.loads(response.read(65537))
     if not isinstance(result, dict):
@@ -241,7 +241,12 @@ def projection(state, now):
 
 def dashboard_wallet(folder, now):
     try:
-        return dict(name=folder.name, available=True, **projection(read_state(folder), now))
+        if __package__:
+            from .gas_reserve import dashboard_gas
+        else:
+            from gas_reserve import dashboard_gas
+        return dict(name=folder.name, available=True, gas=dashboard_gas(folder, now),
+                    **projection(read_state(folder), now))
     except (OSError, ValueError, KeyError, TypeError):
         return dict(name=folder.name, available=False, error="Wallet session unavailable")
 
