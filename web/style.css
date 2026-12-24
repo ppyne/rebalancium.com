@@ -92,3 +92,16 @@ footer { color: var(--muted); font-size: 11px; padding: 10px 0; }
 .watch-panel #watch-message { font-size: 15px; margin-bottom: 10px; }
 
 [hidden] { display: none !important; }
+
+.wallet-detail-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:22px 0 15px; }
+.wallet-detail-heading h2 { font-size:22px; }
+#wallet-detail { display:grid; gap:15px; }
+#wallet-detail .wallet-detail-heading { margin-bottom:0; }
+#wallet-value-chart { height:230px; }
+.wallet-grid { margin:0; }
+.wallet-allocation { display:flex; height:12px; border-radius:6px; overflow:hidden; background:var(--border); margin:5px 0 14px; }
+.wallet-warning { color:var(--orange); font-size:12px; margin-top:10px; }
+#wallet-detail .panel > .muted.small { margin-top:10px; }
+.wallet-filters { width:max-content; max-width:100%; margin-top:12px; margin-bottom:8px; }
+.tx-hash { font-family:ui-monospace,monospace; color:var(--accent); overflow-wrap:anywhere; }
+@media(max-width:700px) { .wallet-detail-heading { flex-wrap:wrap; } #wallet-value-chart { height:200px; } }

@@ -11,7 +11,7 @@ function node(tag,text,cls) {
 }
 function badge(e,state) {
   e.textContent=label(state);
-  e.className="pill "+(["ready","healthy","open","sufficient"].includes(state)?"good":["degraded","fallback","partial","pending","stale","initializing"].includes(state)?"warn":["halted","unavailable","revised","offline","insufficient"].includes(state)?"bad":"neutral");
+  e.className="pill "+(["ready","healthy","open","sufficient"].includes(state)?"good":["degraded","fallback","partial","pending","stale","initializing","catching_up","waiting_finality"].includes(state)?"warn":["halted","unavailable","revised","offline","insufficient"].includes(state)?"bad":"neutral");
 }
 function metric(dl,key,value) {
   const wrap=node("div",null,"metric");
@@ -206,91 +206,101 @@ function renderWatch(failed=offline){
   if(!w.trends.length)empty(trends,"No evaluated signal.",6);
   if(w.trend_consistent===false)$("watch-trade-note").textContent="Derived regime does not reconcile with the engine. Historical fills only.";
 }
+let walletSelected=null, walletFilter="all";
+const walletDate=t=>t==null?"—":new Date(t*1000).toISOString().slice(0,19).replace("T"," ")+" UTC";
+function walletState(w){return !w.available?"unavailable":offline?"offline":w.status.state==="halted"?"halted":w.stale?"stale":w.valuation?.state||w.status.state;}
+function walletPanel(title,state){
+  const card=node("article",null,"panel"),h=node("div",null,"panel-heading");
+  h.append(node("h2",title));if(state){const badgeEl=node("span");badge(badgeEl,offline?"offline":state);h.append(badgeEl);}
+  card.append(h);return card;
+}
+function walletTable(card,headers,rows,emptyMessage){
+  const wrap=node("div",null,"table-wrap"),table=node("table"),thead=node("thead"),tr=node("tr"),body=node("tbody");
+  headers.forEach(h=>tr.append(node("th",h)));thead.append(tr);table.append(thead,body);wrap.append(table);card.append(wrap);
+  rows.forEach(values=>{const r=node("tr");values.forEach(v=>{const cell=node("td");if(v instanceof Node)cell.append(v);else cell.textContent=v??"—";r.append(cell);});body.append(r);});
+  if(!rows.length)empty(body,emptyMessage,headers.length);
+}
+function walletHistory(v){
+  const canvas=$("wallet-value-chart");if(!canvas||canvas.clientWidth===0)return;
+  const {ctx,w,h}=canvasSetup("wallet-value-chart"),points=v?.history||[],valid=points.filter(p=>p.total_usd!=null&&Number.isFinite(Number(p.total_usd)));
+  ctx.font="11px system-ui";ctx.fillStyle="#91a1b0";
+  if(!valid.length){ctx.fillText("No complete valuations",14,24);return;}
+  const a=points[0].timestamp,b=points.at(-1).timestamp;
+  let min=Math.min(...valid.map(p=>Number(p.total_usd))),max=Math.max(...valid.map(p=>Number(p.total_usd)));
+  const pad=Math.max((max-min)*.12,Math.abs(max)*.001,.001);min-=pad;max+=pad;
+  const left=65,right=w-12,top=12,bottom=h-28;
+  if(right<=left)return;
+  const x=t=>left+(a===b?.5:(t-a)/(b-a))*(right-left);
+  const y=n=>bottom-(n-min)/(max-min)*(bottom-top);
+  for(let i=0;i<5;i++){const value=min+(max-min)*i/4,yy=y(value);ctx.strokeStyle="#283845";ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(right,yy);ctx.stroke();ctx.fillStyle="#91a1b0";ctx.textAlign="right";ctx.fillText(money(value),left-6,yy+4);}
+  ctx.textAlign="left";ctx.fillText(walletDate(a).slice(5,16),left,bottom+20);if(b!==a){ctx.textAlign="right";ctx.fillText(walletDate(b).slice(5,16),right,bottom+20);}
+  ctx.strokeStyle="#52d8b0";ctx.lineWidth=2;ctx.beginPath();let open=false,prev=null;
+  for(const p of points){if(p.total_usd==null){open=false;prev=null;continue;}const xx=x(p.timestamp),yy=y(Number(p.total_usd));if(open&&p.timestamp-prev<=900)ctx.lineTo(xx,yy);else ctx.moveTo(xx,yy);open=true;prev=p.timestamp;}
+  ctx.stroke();ctx.fillStyle="#52d8b0";for(const p of valid){ctx.beginPath();ctx.arc(x(p.timestamp),y(Number(p.total_usd)),2,0,Math.PI*2);ctx.fill();}
+}
+function deltaText(changes){return Object.entries(changes||{}).map(([a,d])=>a+" "+(Number(d)>0?"+":"")+d).join(" · ")||"—";}
 function renderWallets(){
   const wallets=data?.wallets||[];
-  $("wallets").hidden=!wallets.length;
   $("wallet-link").hidden=!wallets.length;
-  const list=$("wallet-list");list.replaceChildren();
+  const list=$("wallet-list"),detail=$("wallet-detail");list.replaceChildren();detail.replaceChildren();
+  if(!wallets.length){detail.append(node("p","No self-custody sessions configured.","muted"));return;}
+  if(!wallets.some(w=>w.name===walletSelected))walletSelected=wallets[0].name;
   wallets.forEach(w=>{
-    const card=node("article",null,"panel"),head=node("div",null,"panel-heading"),status=node("span");
-    badge(status,!w.available?"unavailable":offline?"offline":w.status.state==="halted"?"halted":w.stale?"stale":w.status.state);
-    head.append(node("h2",label(w.name)),status);card.append(head);
-    if(!w.available){card.append(node("p",w.error,"muted small"));list.append(card);return;}
-    card.append(node("p",label(w.network)+" · Profile preference: "+label(w.profile)));
-    card.append(node("p","Selected assets: "+w.bitcoin_token+" · "+w.ethereum_token+" · "+w.reserve,"muted small"));
-    const dl=node("dl",null,"metrics");
-    for(const asset of w.observed_assets){
-      const role=asset==="ETH"?(w.native_eth_reserved_only?" (gas reserve)":" (legacy native ETH)"):
-        [w.bitcoin_token,w.ethereum_token,w.reserve].includes(asset)?" (selected)":" (observed only)";
-      metric(dl,asset+role,w.snapshot?.balances[asset]??"—");
-    }
-    card.append(dl);
-    if(w.snapshot)card.append(node("p","Block "+w.snapshot.block+" · "+new Date(w.snapshot.timestamp*1000).toISOString()+" · Unfinalized","muted small"));
-    card.append(node("p","Registered token inventory only. Live portfolio strategy not connected.","muted small"));
-    const v=w.valuation||{state:"not_configured"},latest=v.latest;
-    card.append(node("h3","Wallet valuation"));
-    const vs=node("span");
-    badge(vs,offline?"offline":v.state);card.append(vs);
-    if(latest){
-      const vm=node("dl",null,"metrics");
-      const current=!offline&&!v.stale&&v.state==="ready";
-      metric(vm,"Observed inventory value",money(latest.total_usd));
-      metric(vm,"Selected asset value",money(latest.selected_usd));
-      metric(vm,"Native gas value",money(latest.gas_usd));
-      if(latest.missing.length)metric(vm,"Priced subtotal only",money(latest.subtotal_usd));
-      metric(vm,"Baseline value",money(v.baseline_usd));
-      metric(vm,"Confirmed deposits",money(v.confirmed_deposits_usd));
-      metric(vm,"Confirmed withdrawals",money(v.confirmed_withdrawals_usd));
-      metric(vm,"Unreconciled movements",String(v.pending_movements));
-      metric(vm,"Estimated net gain / loss",current?money(v.estimated_pnl_usd):"—");
-      card.append(vm);
-      if(!current)card.append(node("p","Incomplete or stale valuation; do not rely on these amounts.","muted small"));
-      if(latest.missing.length)card.append(node("p","Missing prices: "+latest.missing.join(", "),"muted small"));
-      card.append(node("p","USD marks: "+v.source+" · "+new Date(latest.timestamp*1000).toISOString()+" · Unfinalized balance snapshot","muted small"));
-      const allocation=node("dl",null,"metrics");
-      for(const [asset,value] of Object.entries(latest.values_usd)){
-        if(Number(latest.balances[asset])===0)continue;
-        const weight=latest.total_usd!=null&&Number(latest.total_usd)>0?" · "+pct(100*Number(value)/Number(latest.total_usd)):"";
-        metric(allocation,asset,money(value)+weight);
-      }
-      card.append(allocation);
-      if(v.pending_movements)card.append(node("p","Net gain withheld until external flows are reconciled. Use the local valuation CLI.","muted small"));
-      card.append(node("h3","Detected balance movements"));
-      if(!v.movements.length)card.append(node("p","No changes detected since monitoring began.","muted small"));
-      for(const m of v.movements.slice(0,8)){
-        const line=node("p",new Date(m.timestamp*1000).toISOString()+" · Block "+m.block+" · "+label(m.kind)+" · "+(m.reconciled?"reconciled":"unreconciled"),"small");
-        card.append(line,node("p",Object.entries(m.changes).map(([a,d])=>a+" "+(Number(d)>0?"+":"")+d).join(" · "),"muted small"));
-      }
-      card.append(node("h3","Recent valuation history"));
-      const values=node("dl",null,"metrics");
-      for(const h of v.history.slice(-6).reverse())metric(values,new Date(h.timestamp*1000).toISOString(),money(h.total_usd));
-      card.append(values);
-      card.append(node("p","Balance changes are net observed movements, not proven deposits or withdrawals. Activity between observations may be missed.","muted small"));
-    }
-    if(v.status?.reason)card.append(node("p",v.status.reason,"muted small"));
-    const gas=w.gas||{state:"not_configured"},g=gas.snapshot;
-    card.append(node("h3","Gas reserve"));
-    const gs=node("span");
-    badge(gs,offline?"offline":gas.state);card.append(gs);
-    if(g){
-      const metrics=node("dl",null,"metrics");
-      metric(metrics,"Native ETH",g.balance_eth);
-      metric(metrics,"Planning reserve (ETH)",g.budget_eth);
-      metric(metrics,"Estimated shortfall (ETH)",g.shortfall_eth);
-      metric(metrics,"Estimated ETH per operation",g.per_tx_eth);
-      metric(metrics,"Estimated operations with safety margin",String(g.planning_operations));
-      card.append(metrics);
-      card.append(node("p","Planning estimate · "+gas.config.operations+" operations · "+gas.config.safety+"× safety · "+new Date(g.timestamp*1000).toISOString()+" · Not a swap quote.","muted small"));
-    }
-    if(gas.state==="unavailable"&&g)card.append(node("p","Previous estimate retained; do not rely on it.","muted small"));
-    if(gas.status?.error)card.append(node("p",gas.status.error,"muted small"));
-    if(gas.status?.mail_error)card.append(node("p",gas.status.mail_error,"muted small"));
-    if(gas.notifications_enabled)card.append(node("p","Gas email alerts enabled"+(gas.alert_state==="pending"?" · Pending submission":""),"muted small"));
-    if(w.status.provider)card.append(node("p","RPC: "+w.status.provider,"muted small"));
-    for(const a of w.status.fallback_attempts||[])card.append(node("p",a.provider+" · "+a.stage+" · "+a.reason,"muted small"));
-    if(w.status.error)card.append(node("p",w.status.error,"muted small"));
-    list.append(card);
+    const card=node("button",null,"account-card"+(w.name===walletSelected?" selected":""));card.type="button";card.setAttribute("aria-pressed",String(w.name===walletSelected));
+    card.addEventListener("click",()=>{walletSelected=w.name;walletFilter="all";renderWallets();});
+    const head=node("div",null,"account-head"),status=node("span");badge(status,walletState(w));head.append(node("span",label(w.name),"account-name"),status);card.append(head);
+    if(w.available){card.append(node("div",money(w.valuation?.latest?.total_usd),"amount"),node("p",label(w.network)+" · "+label(w.profile),"muted small"));if(walletState(w)!=="ready")card.append(node("span","Last observation / incomplete","muted small"));}
+    else card.append(node("p",w.error,"muted small"));list.append(card);
   });
+  const w=wallets.find(x=>x.name===walletSelected);if(!w?.available)return;
+  const v=w.valuation||{state:"not_configured"},latest=v.latest,gas=w.gas||{state:"not_configured"},g=gas.snapshot,ledger=w.ledger||{state:"not_configured"};
+  const head=node("div",null,"wallet-detail-heading"),heading=node("div");heading.append(node("h2",label(w.name)),node("p",label(w.network)+" · "+label(w.profile)+" · "+[w.bitcoin_token,w.ethereum_token,w.reserve].join(" / "),"muted small"));
+  head.append(heading,node("span","Read-only wallet","pill neutral"));detail.append(head);
+  const grids=node("div",null,"detail-grid wallet-grid");
+  const value=walletPanel("Portfolio value",v.state),current=!offline&&!v.stale&&v.state==="ready";
+  value.append(node("div",money(latest?.total_usd),"amount"),node("p",latest?"Observed inventory · "+walletDate(latest.timestamp):"Waiting for a complete valuation","muted small"));
+  const c=node("canvas");c.id="wallet-value-chart";c.setAttribute("role","img");c.setAttribute("aria-label","Recent registered inventory USD values");value.append(c,node("p","Recent observations · includes deposits and withdrawals; not investment performance.","muted small"));
+  if(!current&&latest)value.append(node("p","Stale or incomplete valuation. Last recorded amounts only.","wallet-warning"));
+  if(v.status?.reason)value.append(node("p",v.status.reason,"wallet-warning"));
+  const accounting=walletPanel("Capital accounting",v.pending_movements?"pending":v.state);
+  const am=node("dl",null,"metrics");
+  metric(am,"Initial observed value",money(v.baseline_usd));metric(am,"Confirmed deposits",money(v.confirmed_deposits_usd));metric(am,"Confirmed withdrawals",money(v.confirmed_withdrawals_usd));metric(am,"Estimated net gain / loss",current?money(v.estimated_pnl_usd):"—");metric(am,"Unreconciled movements",String(v.pending_movements??"—"));metric(am,"Selected asset value",money(latest?.selected_usd));metric(am,"Native gas value",money(latest?.gas_usd));accounting.append(am);
+  if(v.pending_movements)accounting.append(node("p","Net gain withheld until external flows are reconciled via the local CLI.","wallet-warning"));
+  grids.append(value,accounting);detail.append(grids);
+  const assets=walletPanel("Assets & allocation",v.state);
+  const colors=["#52d8b0","#70a6ed","#e8ab68","#9d91e9","#c2a8eb","#ed9d94","#81bfd2"];
+  const bar=node("div",null,"wallet-allocation");const total=latest?.total_usd==null?null:Number(latest.total_usd);
+  if(total>0){for(const [i,a] of w.observed_assets.entries()){const amount=latest.values_usd[a];if(Number(amount)>0){const part=node("div");part.style.width=(100*Number(amount)/total)+"%";part.style.backgroundColor=colors[i%colors.length];part.title=a+" "+pct(100*Number(amount)/total);bar.append(part);}}assets.append(bar);}
+  walletTable(assets,["Asset","Role","Balance","USD price","USD value","Weight"],w.observed_assets.map((a,i)=>{
+    const role=a==="ETH"&&w.native_eth_reserved_only?"Gas reserve":[w.bitcoin_token,w.ethereum_token,w.reserve].includes(a)?"Selected":"Observed only";
+    const tag=node("span");const dot=node("span",null,"dot");dot.style.backgroundColor=colors[i%colors.length];tag.append(dot,node("span",a));
+    const mark=latest?.values_usd[a];
+    return [tag,role,w.snapshot?.balances[a]??"—",money(latest?.quotes[a]?.price_usd),money(mark),total>0&&mark!=null?pct(100*Number(mark)/total):"—"];
+  }),"No registered assets.");
+  assets.append(node("p","Registered inventory only · prices from "+(v.source||"configured source")+" · balance snapshots are unfinalized. Unknown tokens and DeFi positions excluded.","muted small"));
+  if(latest?.missing.length)assets.append(node("p","Missing prices: "+latest.missing.join(", ")+" · Priced subtotal: "+money(latest.subtotal_usd),"wallet-warning"));detail.append(assets);
+  const lower=node("div",null,"detail-grid wallet-grid"),gasCard=walletPanel("Gas reserve",gas.state),connection=walletPanel("Observation status",w.status.state);
+  const gm=node("dl",null,"metrics");if(g){metric(gm,"Native ETH",g.balance_eth);metric(gm,"Planning reserve (ETH)",g.budget_eth);metric(gm,"Shortfall (ETH)",g.shortfall_eth);metric(gm,"Estimated operations",String(g.planning_operations));}metric(gm,"Email alerts",gas.notifications_enabled?"Enabled":"Not configured");gasCard.append(gm,node("p","Planning estimate, not a swap quote.","muted small"));if(gas.status?.error)gasCard.append(node("p",gas.status.error,"wallet-warning"));if(gas.status?.mail_error)gasCard.append(node("p",gas.status.mail_error,"wallet-warning"));
+  const cm=node("dl",null,"metrics");metric(cm,"Last wallet block",String(w.snapshot?.block??"—"));metric(cm,"Observed",walletDate(w.snapshot?.timestamp));metric(cm,"RPC provider",w.status.provider||"—");metric(cm,"Strategy connection","Not connected");connection.append(cm);if(w.status.error)connection.append(node("p",w.status.error,"wallet-warning"));for(const attempt of w.status.fallback_attempts||[])connection.append(node("p",attempt.provider+" · "+attempt.reason,"muted small"));lower.append(gasCard,connection);detail.append(lower);
+  const movements=walletPanel("Cash-flow reconciliation",v.pending_movements?"pending":null);
+  walletTable(movements,["Observed (UTC)","Block","Candidate","Balance changes","Journal matches","Deposit","Withdrawal"],(v.movements||[]).map(m=>{const match=ledger.matches?.[String(m.block)];const hint=match?match.count+" found"+(match.covered?"":" · pending coverage"):"—";const el=node("span",hint);if(match)el.title=match.hashes.join("\n");return [walletDate(m.timestamp),String(m.block),label(m.kind),deltaText(m.changes),el,m.reconciled?money(m.deposit_usd):"Unreconciled",m.reconciled?money(m.withdrawal_usd):"—"];}),"No detected balance movements.");
+  movements.append(node("p","Net observed changes are not proven external flows; confirm actual deposits and withdrawals in the CLI.","muted small"));detail.append(movements);
+  const journal=walletPanel("Finalized transaction journal",ledger.state);
+  journal.append(node("p",ledger.count==null?"Transaction journal not initialized or unavailable.":ledger.count+" discovered transactions · scanned through block "+ledger.scanned_through+" · finalized head "+(ledger.status?.finalized??"—"),"muted small"));
+  if(ledger.status?.error)journal.append(node("p",ledger.status.error,"wallet-warning"));
+  const controls=node("div",null,"segmented wallet-filters");
+  [["all","All"],["exchange_candidate","Exchanges"],["inflow_candidate","In"],["outflow_candidate","Out"]].forEach(([key,name])=>{const button=node("button",name,key===walletFilter?"selected":"");button.type="button";button.setAttribute("aria-pressed",String(key===walletFilter));button.addEventListener("click",()=>{walletFilter=key;renderWallets();});controls.append(button);});journal.append(controls);
+  const txs=(ledger.transactions||[]).filter(t=>walletFilter==="all"||t.kind===walletFilter);
+  walletTable(journal,["UTC","Transaction","Candidate","Token / native delta","Known fee ETH"],txs.map(t=>{const hash=node("span",t.hash.slice(0,12)+"…"+t.hash.slice(-8),"tx-hash");hash.title=t.hash;const fee=t.known_fee_eth==null?"—":t.known_fee_eth+" ("+label(t.fee_scope)+")";return [walletDate(t.timestamp),hash,label(t.kind),deltaText(t.deltas),fee];}),"No matching finalized registered-token transactions.");
+  journal.append(node("p","Registered ERC-20 transfer events only. Native-only transfers, approvals, failed transactions and internal ETH movements may be missing. Exchange classifications are candidates; fees are known receipt components, not guaranteed totals.","muted small"));detail.append(journal);
+  walletHistory(v);
+}
+function applyView(){
+  const hash=location.hash||"#overview",wallet=hash==="#wallets",market=hash==="#market";
+  $("overview").hidden=wallet||market;$("decisions").hidden=wallet||market;$("wallets").hidden=!wallet;$("market").hidden=!market;
+  $("workspace-mode").textContent=wallet?"Self-custody":market?"Market observation":"Paper trading";
+  document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("nav-active",a.getAttribute("href")===hash));
+  if(data){if(wallet)renderWallets();else if(!market){drawEquity(data.sessions[selected]);drawAllocation(data.sessions[selected]);}}
 }
 async function refresh(){
   if(busy)return;busy=true;$("refresh").disabled=true;
@@ -302,7 +312,7 @@ async function refresh(){
     badge($("connection"),"connected");
     $("notice").className="notice";
     $("notice").textContent="Paper simulations and optional read-only wallet observations · No orders or signing. Refreshes every 30 seconds.";
-    renderAccounts();renderAccount();renderMarket();renderAudit();renderWatch();renderWallets();
+    renderAccounts();renderAccount();renderMarket();renderAudit();renderWatch();renderWallets();applyView();
   }catch(err){
     offline=true;
     badge($("connection"),"offline");$("notice").className="notice error";
@@ -315,7 +325,7 @@ document.querySelectorAll("[data-range]").forEach(b=>b.addEventListener("click",
   range=b.dataset.range;document.querySelectorAll("[data-range]").forEach(x=>{x.classList.toggle("selected",x===b);x.setAttribute("aria-pressed",String(x===b));});
   if(data)drawEquity(data.sessions[selected]);
 }));
-document.querySelectorAll("nav a").forEach(a=>a.addEventListener("click",()=>{document.querySelectorAll("nav a").forEach(x=>x.classList.toggle("nav-active",x===a));}));
-window.addEventListener("resize",()=>{if(data){drawEquity(data.sessions[selected]);drawAllocation(data.sessions[selected]);}});
+window.addEventListener("hashchange",()=>{applyView();document.getElementById(location.hash.slice(1))?.scrollIntoView();});applyView();
+window.addEventListener("resize",()=>{if(data){drawEquity(data.sessions[selected]);drawAllocation(data.sessions[selected]);if(!$("wallets").hidden)walletHistory(data.wallets?.find(w=>w.name===walletSelected)?.valuation);}});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){renderWatch(true);refresh();}});
 refresh();setInterval(()=>{if(!document.hidden)refresh();},30000);

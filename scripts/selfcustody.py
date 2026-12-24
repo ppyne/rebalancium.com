@@ -71,7 +71,7 @@ def asset_arguments(parser, defaults=False):
 
 
 MAX_AGE = 900
-METHODS = {"eth_chainId", "eth_getBlockByNumber", "eth_getBalance", "eth_call", "eth_gasPrice", "eth_estimateGas"}
+METHODS = {"eth_chainId", "eth_getBlockByNumber", "eth_getBalance", "eth_call", "eth_gasPrice", "eth_estimateGas", "eth_getLogs", "eth_getTransactionReceipt", "eth_getTransactionByHash"}
 # Fail over only during chain-ID probing, before sending a wallet address.
 BASE_FALLBACK = "https://mainnet.base.org"
 SAFE_VALIDATION = {
@@ -244,11 +244,14 @@ def dashboard_wallet(folder, now):
         if __package__:
             from .gas_reserve import dashboard_gas
             from .wallet_valuation import dashboard_valuation
+            from .transaction_ledger import dashboard_ledger
         else:
             from gas_reserve import dashboard_gas
             from wallet_valuation import dashboard_valuation
+            from transaction_ledger import dashboard_ledger
+        valuation=dashboard_valuation(folder, now)
         return dict(name=folder.name, available=True, gas=dashboard_gas(folder, now),
-                    valuation=dashboard_valuation(folder, now),
+                    valuation=valuation, ledger=dashboard_ledger(folder, now, valuation.get("movements", [])),
                     **projection(read_state(folder), now))
     except (OSError, ValueError, KeyError, TypeError):
         return dict(name=folder.name, available=False, error="Wallet session unavailable")

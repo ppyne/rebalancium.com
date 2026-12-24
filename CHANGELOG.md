@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.28.0 - 2026-12-24
+
+- Add separate self-custody workspace with wallet selection, recent value chart, asset allocation, capital accounting and gas status.
+- Add finalized registered ERC-20 transfer journal with persistent bounded cursor, receipt validation and known fee components.
+- Associate discovered transactions with observed balance movement intervals without automatically classifying external flows.
+- Keep paper and market views separate and all wallet operations read-only.
+
 ## 0.27.0 - 2026-12-24
 
 - Add contract-specific USD marks, selected asset value and gas valuation for the registered wallet inventory.

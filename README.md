@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.27.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.28.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -2114,3 +2114,61 @@ Use `history` for the full local JSON valuation history. The dashboard
 shows recent marks and detected movements. No new email alerts, orders,
 signing, live portfolio strategy, or transaction execution are enabled by
 this worker.
+
+### Self-custody workspace and transaction journal (0.28.0)
+
+The observatory now has separate paper, self-custody and market workspaces.
+Select **Self-custody** in the sidebar (or open `/#wallets`), then select a
+wallet card. The workspace shows recent inventory values, allocation, registered
+asset balances and marks, gas, capital accounting, detected balance changes,
+and a filterable transaction journal. The chart is inventory value, not return;
+missing observations interrupt the chart. The existing paper views remain
+separate. Wallet controls remain read-only.
+
+Initialize the independent private SQLite ledger after a complete valuation
+baseline has been recorded:
+
+```sh
+python3 scripts/transaction_ledger.py --session reports/selfcustody-ledger init
+python3 scripts/transaction_ledger.py --session reports/selfcustody-ledger update
+python3 scripts/transaction_ledger.py --session reports/selfcustody-ledger status
+```
+
+The cursor starts after the first complete valuation block and catches up in
+bounded batches of 500 blocks (override using `update --span 100`, up to 2000).
+Only blocks at or below the RPC's finalized head are scanned. The baseline
+block itself is excluded because its balances already include its transactions.
+If finality is behind the baseline, the worker waits. Scan failures retain
+the prior cursor; verify RPC range limits and reduce the span if necessary.
+
+```cron
+3-59/5 * * * * cd /path/to/rebalancium.com && python3 scripts/transaction_ledger.py --session reports/selfcustody-ledger update >> reports/selfcustody-ledger/transactions.log 2>&1
+```
+
+The worker queries standard ERC-20 Transfer logs for the registered contract
+addresses and wallet topic in both directions. It deduplicates self-transfers,
+validates receipts and block hashes for discovered transactions and stores
+net quantities, individual transfer legs, transaction hashes and known receipt
+fee components. It also includes direct top-level native value in discovered
+transactions where applicable. Mixed positive and negative registered asset
+deltas are exchange candidates, not proven swaps. Fees are separate from
+the token deltas: receipt gas used times effective gas price, plus reported
+Base L1 and explicit operator fee components when present, or Ethereum blob
+fees when reported. Fee labels indicate the components included, not a
+guaranteed complete cost across all chains.
+
+The ledger is **not a full transaction indexer**. Native-only transfers,
+internal ETH flows, approval-only or failed transactions, unknown tokens,
+rebases and other activity without a registered Transfer log can be absent.
+No trace API or explorer API key is required. A provider returning incomplete
+logs for an undiscovered transaction cannot be detected by this worker.
+The dashboard associates discovered transaction hashes with observed balance
+movement block intervals and indicates finalized scan coverage. This is
+evidence for manual reconciliation, not proof of external capital flow;
+no automatic cash-flow confirmation is performed. Existing reconciliation
+commands remain unchanged. The full local journal is available with `history`.
+
+The wallet name, valuation and observed transaction hashes are visible to
+any authorized client of the local observatory; hashes can indirectly reveal
+public addresses. Do not expose the dashboard to the public internet.
+No signing, orders, live strategy or new emails are enabled.
