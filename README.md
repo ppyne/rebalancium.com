@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.21.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.22.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -1759,6 +1759,20 @@ changed without modifying a session.
 - Provider prices, pairwise deviations, clock/response measurements,
   hour coverage, and market state transitions. Shadow-monitor references
   do not control portfolio execution.
+- Decision watch (0.22.0): show the latest completed paper decision
+  and only the simulated trade legs matching its signal and fill timestamp.
+  Distinguish cash waiting, no trade, skipped execution and paper trades.
+  A paper event is labelled recent only within the configured 600-second
+  fill age and with fresh, ready session data. Stale or unreconciled
+  observations are not current decisions; the shadow monitor stays separate.
+  Reconstruct the frozen daily hysteresis confirmation count from committed
+  decisions and cross-check the gate. Derive per-asset 200-day SMA and
+  90-day momentum from candles ending at the last evaluated signal; these
+  diagnostic decimal calculations cannot change engine decisions.
+  The next scheduled signal and fill check are a calendar, not a forecast.
+  No real balances, current quotes, execution instructions or wallet
+  access are provided; simulated trade amounts are not suitable for
+  copying to a different account.
 - Paper data comparison (0.21.0): per selected account, compare up to
   the last 168 committed hourly closes (excluding warm-up) against the
   latest shadow-monitor poll for the exact same close. The largest

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.0 - 2026-12-24
+
+- Add decision watch, exact latest paper trade legs, daily confirmation count, and causal per-asset market regime diagnostics.
+- Show the next scheduled signal and fill check, and distinguish stale, skipped, waiting and completed paper events.
+- Leave the frozen paper engine, execution and market monitor unchanged.
+
 ## 0.21.0 - 2026-12-24
 
 - Add read-only per-account shadow comparison of the last 168 committed closes against exact-hour market polls.

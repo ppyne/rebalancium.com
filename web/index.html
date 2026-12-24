@@ -21,7 +21,7 @@
     <div class="sidebar-foot">
       <span class="pill neutral">Paper trading</span>
       <p>Preserve capital.<br>Participate in growth.<br>Minimize friction.</p>
-      <span id="version" class="muted small">0.21.0</span>
+      <span id="version" class="muted small">0.22.0</span>
     </div>
   </aside>
   <main>
@@ -33,6 +33,15 @@
     <section id="overview" aria-labelledby="overview-title">
       <div class="section-head"><h2 id="overview-title">Portfolios</h2><span id="updated" class="muted small"></span></div>
       <div id="accounts" class="account-grid"></div>
+      <article class="panel watch-panel" aria-labelledby="watch-title">
+        <div class="panel-heading"><h2 id="watch-title">Decision watch</h2><span id="watch-status" class="pill neutral" role="status">Waiting</span></div>
+        <p id="watch-message"></p>
+        <dl id="watch-metrics" class="market-metrics metrics"></dl>
+        <p id="watch-trade-note" class="muted small"></p>
+        <div class="table-wrap"><table><thead><tr><th>Paper leg</th><th>Side</th><th>Notional</th><th>Simulated price</th><th>Fee</th><th>Target weight</th></tr></thead><tbody id="watch-legs"></tbody></table></div>
+        <h2 class="watch-subtitle">Market regime · last evaluated signal</h2>
+        <div class="table-wrap"><table><thead><tr><th>Asset</th><th>Close</th><th>200d SMA</th><th>Distance</th><th>90d momentum</th><th>Trend</th></tr></thead><tbody id="watch-trends"></tbody></table></div>
+      </article>
       <div class="detail-grid">
         <article class="panel chart-panel">
           <div class="panel-heading"><div><h2 id="chart-title">Portfolio value</h2><p class="muted small" id="chart-subtitle">Select a portfolio</p></div><div class="segmented" aria-label="Chart range"><button data-range="24" type="button">24h</button><button data-range="168" type="button">7d</button><button data-range="all" type="button" class="selected" aria-pressed="true">All</button></div></div>

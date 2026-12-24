@@ -1,6 +1,6 @@
 "use strict";
 const $ = id => document.getElementById(id);
-let data = null, selected = 0, range = "all", busy = false;
+let data = null, selected = 0, range = "all", busy = false, offline = true;
 const money = v => v == null || !Number.isFinite(Number(v)) ? "—" : new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:4}).format(Number(v));
 const pct = v => v == null || !Number.isFinite(Number(v)) ? "—" : Number(v).toFixed(2)+"%";
 const num = (v, digits=2) => v == null || !Number.isFinite(Number(v)) ? "—" : Number(v).toFixed(digits);
@@ -33,7 +33,7 @@ function renderAccounts(){
   data.sessions.forEach((s,i)=>{
     const card=node("button",null,"account-card"+(i===selected?" selected":""));
     card.type="button";card.setAttribute("aria-pressed",String(i===selected));
-    card.addEventListener("click",()=>{selected=i;renderAccounts();renderAccount();renderAudit();});
+    card.addEventListener("click",()=>{selected=i;renderAccounts();renderAccount();renderAudit();renderWatch();});
     const head=node("div",null,"account-head"),status=node("span");
     badge(status,accountState(s));head.append(node("span",label(s.name),"account-name"),status);card.append(head);
     if(!s.available){card.append(node("p",s.error,"muted small"));target.append(card);return;}
@@ -176,20 +176,52 @@ function renderAudit(){
     r.timely_at?time(r.timely_at):"—",r.binance_exact==null?"—":r.binance_exact?"Yes":"No"]));
   if(!a.rows.length)empty(rows,"No committed closes yet.",6);
 }
+function renderWatch(failed=offline){
+  const s=data?.sessions[selected],w=s?.decision_watch,metrics=$("watch-metrics"),legs=$("watch-legs"),trends=$("watch-trends");
+  [metrics,legs,trends].forEach(e=>e.replaceChildren());
+  const messages={waiting:"Waiting for the first scheduled paper decision.",
+    cash_wait:"Paper portfolio remains in cash. The entry gate is closed.",
+    no_trade:"The latest paper decision did not produce a simulated trade.",
+    skipped:"The latest scheduled paper execution was skipped.",
+    paper_trade:"The latest paper decision produced simulated trade legs.",
+    data_unavailable:"Data unavailable, stale or not reconciled. No current decision can be inferred."};
+  let state=failed||!w?.available?"data_unavailable":w.status;
+  const status=$("watch-status");status.textContent=label(state);
+  status.className="pill "+(state==="data_unavailable"?"bad":state==="skipped"?"warn":state==="paper_trade"&&w.recent?"good":"neutral");
+  $("watch-message").textContent=messages[state]||(w?.error||"No data.");
+  $("watch-trade-note").textContent="Historical simulated fills only; not live quotes or orders. Actual holdings and network fees are not known.";
+  if(!w?.available){empty(legs,"No verified paper legs.",6);empty(trends,"No evaluated signal.",6);return;}
+  metric(metrics,"Entry confirmations",w.confirmation_count==null?"Gate open":w.confirmation_count+" / "+w.confirmation_required);
+  metric(metrics,"Next scheduled signal (UTC)",time(w.next_signal));
+  metric(metrics,"Next scheduled paper fill check (UTC)",time(w.next_execution));
+  if(w.latest){
+    metric(metrics,"Last signal (UTC)",time(w.latest.signal_timestamp));
+    metric(metrics,"Last evaluation (UTC)",time(w.latest.timestamp));
+    metric(metrics,"Risk target",pct(w.latest.target_risky));
+    if(w.legs.length)metric(metrics,"Paper event",w.recent&&state==="paper_trade"?"Recent (within 10 min)":"Historical");
+  }
+  w.legs.forEach(r=>row(legs,[r.asset,label(r.side),money(r.notional),money(r.price),money(r.fee),pct(r.target_weight_pct)]));
+  if(!w.legs.length)empty(legs,"No legs at the latest evaluated decision.",6);
+  w.trends.forEach(r=>row(trends,[r.asset,money(r.close),money(r.sma),signed(r.gap_pct),signed(r.momentum_pct),r.bullish?"Favourable":"Unfavourable"]));
+  if(!w.trends.length)empty(trends,"No evaluated signal.",6);
+  if(w.trend_consistent===false)$("watch-trade-note").textContent="Derived regime does not reconcile with the engine. Historical fills only.";
+}
 async function refresh(){
   if(busy)return;busy=true;$("refresh").disabled=true;
   try{
     const response=await fetch("/api/dashboard",{cache:"no-store"});
     if(!response.ok)throw Error("HTTP "+response.status);
-    data=await response.json();if(selected>=data.sessions.length)selected=0;
+    data=await response.json();offline=false;if(selected>=data.sessions.length)selected=0;
     $("version").textContent=data.version;$("updated").textContent="Updated "+time(data.generated_at)+" UTC";
     badge($("connection"),"connected");
     $("notice").className="notice";
     $("notice").textContent="Paper trading only · Public market data · No orders or wallet access. Refreshes every 30 seconds.";
-    renderAccounts();renderAccount();renderMarket();renderAudit();
+    renderAccounts();renderAccount();renderMarket();renderAudit();renderWatch();
   }catch(err){
+    offline=true;
     badge($("connection"),"offline");$("notice").className="notice error";
     $("notice").textContent="Dashboard refresh failed: "+err.message+(data?". Showing previous, potentially stale observations.":"");
+    renderWatch(true);
   }finally{busy=false;$("refresh").disabled=false;}
 }
 $("refresh").addEventListener("click",refresh);
@@ -199,4 +231,5 @@ document.querySelectorAll("[data-range]").forEach(b=>b.addEventListener("click",
 }));
 document.querySelectorAll("nav a").forEach(a=>a.addEventListener("click",()=>{document.querySelectorAll("nav a").forEach(x=>x.classList.toggle("nav-active",x===a));}));
 window.addEventListener("resize",()=>{if(data){drawEquity(data.sessions[selected]);drawAllocation(data.sessions[selected]);}});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){renderWatch(true);refresh();}});
 refresh();setInterval(()=>{if(!document.hidden)refresh();},30000);

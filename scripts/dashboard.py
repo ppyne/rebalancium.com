@@ -19,10 +19,12 @@ if __package__:
     from .paper_session import read_state, cutoff, stamp, HOUR
     from .market_health import display
     from .data_audit import audit
+    from .decision_watch import explain
 else:
     from paper_session import read_state, cutoff, stamp, HOUR
     from market_health import display
     from data_audit import audit
+    from decision_watch import explain
 
 WEB=Path(__file__).resolve().parents[1]/"web"
 STATIC={"/":("index.html","text/html; charset=utf-8"),
@@ -103,6 +105,7 @@ def session_snapshot(folder,now,market=None):
                                  trades=0,fees_usd=0,final_risky_pct=0,rejected_legs=0),
                     equity=[dict(timestamp=stamp(start),nav=state["capital"])],
                     equity_count=1,allocation=dict(cash=100,BTC=0,ETH=0),decisions=[],trades=[])
+        base["decision_watch"]=explain(state,base,[],[],now,epoch)
         if market is not None:
             base["data_audit"]=audit(state,market,now)
         return base
@@ -143,6 +146,7 @@ def session_snapshot(folder,now,market=None):
                 decisions=decisions[-20:][::-1],
                 trades=[{k:r[k] for k in ("timestamp","signal_timestamp","asset","side","price","notional","fee",
                                            "target_weight_pct")} for r in trades[-30:]][::-1])
+    base["decision_watch"]=explain(state,base,decisions,trades,now,epoch)
     if market is not None:
         base["data_audit"]=audit(state,market,now)
     return base
@@ -190,13 +194,13 @@ def read_market(path,now):
 
 def payload(sessions,market,now=None):
     now=int(time.time()) if now is None else now
-    return dict(version="0.21.0",mode="paper_only",generated_at=stamp(now),
+    return dict(version="0.22.0",mode="paper_only",generated_at=stamp(now),
                 sessions=[read_session(folder,now,market) for folder in sessions],
                 market=read_market(market,now))
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version="RebalanciumDashboard/0.21.0"
+    server_version="RebalanciumDashboard/0.22.0"
 
     def setup(self):
         super().setup()

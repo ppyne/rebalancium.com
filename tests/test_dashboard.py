@@ -53,6 +53,8 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(s["snapshot_ready"])
         self.assertEqual(s["equity_count"],241)
         self.assertTrue(s["decisions"])
+        self.assertTrue(s["decision_watch"]["available"],s["decision_watch"])
+        self.assertTrue(s["decision_watch"]["trend_consistent"])
         self.assertTrue(s["trades"])
         self.assertAlmostEqual(sum(s["allocation"].values()),100)
         self.assertAlmostEqual(s["equity"][-1]["nav"],s["metrics"]["final_usd"],places=4)
