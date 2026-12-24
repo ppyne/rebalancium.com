@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.24.0 - 2026-12-24
+
+- Add local read-only EVM wallet sessions with timestamped profile preference changes.
+- Observe native ETH, USDC and cbBTC on Base, Ethereum and Arbitrum; preserve the last valid snapshot on RPC failure.
+- Add an opt-in dashboard view without publishing the address or recipient.
+- Keep profile execution, signing and wallet notifications disconnected.
+
 ## 0.23.0 - 2026-12-24
 
 - Add opt-in local email alerts for newly committed paper position changes, grouped by decision with a durable cursor.

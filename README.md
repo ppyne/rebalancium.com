@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.23.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.24.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -1843,3 +1843,43 @@ Delayed events are explicitly historical, even if received today.
 Neither the paper engine nor the dashboard needs to send mail or run the
 worker. Email includes simulated position information; use only a trusted
 recipient and mail transport.
+
+### Read-only self-custody observation (0.24.0)
+
+Create a private local session, choose a profile, observe balances, and change
+the profile preference without resetting the session:
+
+```sh
+python3 scripts/selfcustody.py --session reports/selfcustody-local init \
+    --network base --address YOUR_EVM_ADDRESS --email YOUR_EMAIL --profile defensive
+python3 scripts/selfcustody.py --session reports/selfcustody-local update
+python3 scripts/selfcustody.py --session reports/selfcustody-local status
+python3 scripts/selfcustody.py --session reports/selfcustody-local set-profile balanced
+```
+
+Profiles: conservative, defensive, balanced, growth. Networks: base, ethereum,
+arbitrum. Base and Arbitrum have default public HTTPS RPCs; Ethereum requires
+`REBALANCIUM_RPC_URL` in the local environment. The variable overrides the default
+for any network; do not put credentials in the repository. The provider sees
+the queried public address. The session directory must have mode 0700 and
+should remain under the ignored reports/ directory. The email is a local
+preference only; **no wallet emails are sent yet**. The requested profile is
+recorded but no real-wallet strategy is connected. Existing paper accounts
+and the frozen core remain unchanged.
+
+Observe native gas ETH, native USDC and cbBTC quantities at one latest block.
+Token identities follow [Circle's published contracts](https://developers.circle.com/stablecoins/usdc-contract-addresses)
+and [Coinbase's cbBTC contract](https://www.coinbase.com/en-gb/blog/coinbase-wrapped-btc-cbbtc-is-now-live).
+The program verifies chain ID, token decimals, block age and block hash
+consistency. Latest blocks are not final; a later reorganization is possible.
+A failed poll retains the last successful observation and marks the session
+halted. This is a partial inventory, not the total wallet or an executable
+valuation. USDC is a stablecoin, not a guaranteed risk-free asset.
+
+To opt in to live wallet balance display, add
+`--wallet-session reports/selfcustody-local` to the dashboard command.
+No address or email is included in the dashboard API. Anyone with access to
+the unauthenticated HTTP dashboard can see the displayed balances; keep it
+on a trusted network, or use loopback only. No signing, spend approvals,
+orders or fund transfers are implemented. Keep the hardware wallet offline
+from this observation process.

@@ -20,11 +20,13 @@ if __package__:
     from .market_health import display
     from .data_audit import audit
     from .decision_watch import explain
+    from .selfcustody import dashboard_wallet
 else:
     from paper_session import read_state, cutoff, stamp, HOUR
     from market_health import display
     from data_audit import audit
     from decision_watch import explain
+    from selfcustody import dashboard_wallet
 
 WEB=Path(__file__).resolve().parents[1]/"web"
 STATIC={"/":("index.html","text/html; charset=utf-8"),
@@ -192,15 +194,16 @@ def read_market(path,now):
         return dict(available=False,error=str(exc).replace(str(path),"market database"))
 
 
-def payload(sessions,market,now=None):
+def payload(sessions,market,now=None,wallets=()):
     now=int(time.time()) if now is None else now
-    return dict(version="0.23.0",mode="paper_only",generated_at=stamp(now),
+    return dict(version="0.24.0",mode="paper_and_wallet_observation" if wallets else "paper_only",generated_at=stamp(now),
                 sessions=[read_session(folder,now,market) for folder in sessions],
-                market=read_market(market,now))
+                market=read_market(market,now),
+                wallets=[dashboard_wallet(folder,now) for folder in wallets])
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version="RebalanciumDashboard/0.23.0"
+    server_version="RebalanciumDashboard/0.24.0"
 
     def setup(self):
         super().setup()
@@ -230,7 +233,7 @@ class Handler(BaseHTTPRequestHandler):
             name,kind=STATIC[self.path]
             self.send_content(200,(WEB/name).read_bytes(),kind)
         elif self.path=="/api/dashboard":
-            body=json.dumps(payload(self.server.sessions,self.server.market),allow_nan=False).encode()
+            body=json.dumps(payload(self.server.sessions,self.server.market,wallets=self.server.wallets),allow_nan=False).encode()
             self.send_content(200,body,"application/json; charset=utf-8")
         else:
             self.send_content(404,b"Not found","text/plain")
@@ -242,7 +245,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_content(405,b"Read-only dashboard","text/plain")
 
 
-def server(port,sessions,market,listen="127.0.0.1",allow_hosts=()):
+def server(port,sessions,market,listen="127.0.0.1",allow_hosts=(),wallets=()):
     address=ipaddress.IPv4Address(listen)
     names=set()
     for name in allow_hosts:
@@ -257,6 +260,7 @@ def server(port,sessions,market,listen="127.0.0.1",allow_hosts=()):
     http=ThreadingHTTPServer((str(address),port),Handler)
     http.sessions=tuple(sessions)
     http.market=market
+    http.wallets=tuple(wallets)
     http.allowed_hosts={f"{name}:{http.server_port}" for name in names}
     if http.server_port==80:
         http.allowed_hosts.update(names)
@@ -269,11 +273,12 @@ def main():
     parser.add_argument("--listen",default="127.0.0.1",help="IPv4 bind address; loopback by default")
     parser.add_argument("--allow-host",action="append",default=[],help="Allowed HTTP Host name without port; repeat as needed")
     parser.add_argument("--session",type=Path,action="append",help="Repeat for selected local session directories")
+    parser.add_argument("--wallet-session",type=Path,action="append",default=[],help="Opt-in display of actual wallet balances on this dashboard")
     parser.add_argument("--market-db",type=Path,default=Path("reports/market-health/health.sqlite3"))
     args=parser.parse_args()
     sessions=args.session or [Path("reports/paper-personal"),Path("reports/paper-productive")]
     try:
-        http=server(args.port,[p.resolve() for p in sessions],args.market_db.resolve(),args.listen,args.allow_host)
+        http=server(args.port,[p.resolve() for p in sessions],args.market_db.resolve(),args.listen,args.allow_host,[p.resolve() for p in args.wallet_session])
     except (ValueError,OSError) as exc:
         parser.error(str(exc))
     with http:

@@ -206,6 +206,26 @@ function renderWatch(failed=offline){
   if(!w.trends.length)empty(trends,"No evaluated signal.",6);
   if(w.trend_consistent===false)$("watch-trade-note").textContent="Derived regime does not reconcile with the engine. Historical fills only.";
 }
+function renderWallets(){
+  const wallets=data?.wallets||[];
+  $("wallets").hidden=!wallets.length;
+  $("wallet-link").hidden=!wallets.length;
+  const list=$("wallet-list");list.replaceChildren();
+  wallets.forEach(w=>{
+    const card=node("article",null,"panel"),head=node("div",null,"panel-heading"),status=node("span");
+    badge(status,!w.available?"unavailable":offline?"offline":w.status.state==="halted"?"halted":w.stale?"stale":w.status.state);
+    head.append(node("h2",label(w.name)),status);card.append(head);
+    if(!w.available){card.append(node("p",w.error,"muted small"));list.append(card);return;}
+    card.append(node("p",label(w.network)+" · Profile preference: "+label(w.profile)));
+    const dl=node("dl",null,"metrics");
+    for(const asset of w.observed_assets)metric(dl,asset,w.snapshot?.balances[asset]??"—");
+    card.append(dl);
+    if(w.snapshot)card.append(node("p","Block "+w.snapshot.block+" · "+new Date(w.snapshot.timestamp*1000).toISOString()+" · Unfinalized","muted small"));
+    card.append(node("p","Partial token inventory, not total portfolio value. Reserve: USDC. Strategy and email notifications not connected.","muted small"));
+    if(w.status.error)card.append(node("p",w.status.error,"muted small"));
+    list.append(card);
+  });
+}
 async function refresh(){
   if(busy)return;busy=true;$("refresh").disabled=true;
   try{
@@ -215,13 +235,13 @@ async function refresh(){
     $("version").textContent=data.version;$("updated").textContent="Updated "+time(data.generated_at)+" UTC";
     badge($("connection"),"connected");
     $("notice").className="notice";
-    $("notice").textContent="Paper trading only · Public market data · No orders or wallet access. Refreshes every 30 seconds.";
-    renderAccounts();renderAccount();renderMarket();renderAudit();renderWatch();
+    $("notice").textContent="Paper simulations and optional read-only wallet observations · No orders or signing. Refreshes every 30 seconds.";
+    renderAccounts();renderAccount();renderMarket();renderAudit();renderWatch();renderWallets();
   }catch(err){
     offline=true;
     badge($("connection"),"offline");$("notice").className="notice error";
     $("notice").textContent="Dashboard refresh failed: "+err.message+(data?". Showing previous, potentially stale observations.":"");
-    renderWatch(true);
+    renderWatch(true);renderWallets();
   }finally{busy=false;$("refresh").disabled=false;}
 }
 $("refresh").addEventListener("click",refresh);

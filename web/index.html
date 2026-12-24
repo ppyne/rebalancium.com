@@ -16,17 +16,18 @@
       <a href="#overview" class="nav-active">Overview</a>
       <a href="#allocation">Allocation</a>
       <a href="#decisions">Decision history</a>
+      <a href="#wallets" id="wallet-link" hidden>Self-custody</a>
       <a href="#market">Market health</a>
     </nav>
     <div class="sidebar-foot">
       <span class="pill neutral">Paper trading</span>
       <p>Preserve capital.<br>Participate in growth.<br>Minimize friction.</p>
-      <span id="version" class="muted small">0.23.0</span>
+      <span id="version" class="muted small">0.24.0</span>
     </div>
   </aside>
   <main>
     <header class="topbar">
-      <div><h1>Portfolio observatory</h1><p class="muted">Individual paper accounts</p></div>
+      <div><h1>Portfolio observatory</h1><p class="muted">Individual portfolio observation</p></div>
       <div class="top-actions"><span id="connection" class="pill neutral" role="status">Connecting</span><button id="refresh" type="button">Refresh</button></div>
     </header>
     <div class="notice" id="notice" role="status">Loading local observations…</div>
@@ -56,6 +57,10 @@
           <dl id="metrics" class="metrics"></dl>
         </article>
       </div>
+    </section>
+    <section id="wallets" hidden aria-labelledby="wallet-title">
+      <div class="section-head"><h2 id="wallet-title">Self-custody wallets</h2><span class="pill neutral">Read only</span></div>
+      <div id="wallet-list" class="account-grid"></div>
     </section>
     <section id="decisions" aria-labelledby="decision-title">
       <div class="section-head"><h2 id="decision-title">Decision history</h2><span id="decision-account" class="muted small"></span></div>

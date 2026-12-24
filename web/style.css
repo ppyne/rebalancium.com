@@ -90,3 +90,5 @@ footer { color: var(--muted); font-size: 11px; padding: 10px 0; }
 .watch-panel { margin-bottom: 15px; }
 .watch-panel .watch-subtitle { margin: 20px 0 6px; }
 .watch-panel #watch-message { font-size: 15px; margin-bottom: 10px; }
+
+[hidden] { display: none !important; }
