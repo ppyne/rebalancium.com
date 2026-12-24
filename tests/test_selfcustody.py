@@ -22,14 +22,14 @@ class WalletTests(unittest.TestCase):
             return hex(10**17)
         if method == "eth_call":
             token = params[0]
-            is_usdc = token["to"] == wallet.NETWORKS["base"][1]
-            value = (6 if is_usdc else 8) if token["data"] == "0x313ce567" else 12345678
+            decimals = next(d for c,d in wallet.tokens("base").values() if c == token["to"])
+            value = decimals if token["data"] == "0x313ce567" else 12345678
             return "0x" + f"{value:064x}"
         raise AssertionError(method)
 
     def test_observation(self):
         result = wallet.observe(dict(network="base", address=ADDRESS), self.call, NOW)
-        self.assertEqual(result["balances"], dict(ETH="0.100000000000000000", USDC="12.345678", cbBTC="0.12345678"))
+        self.assertEqual(result["balances"], dict(ETH="0.100000000000000000", USDC="12.345678", cbBTC="0.12345678", WBTC="0.12345678", WETH="0.000000000012345678", cbETH="0.000000000012345678", **{"WBTC-legacy":"0.12345678"}))
         self.assertEqual(result["block"], 256)
 
     def test_wrong_chain_and_stale_block(self):
@@ -53,7 +53,12 @@ class WalletTests(unittest.TestCase):
                                      "--email", "test@example.invalid", "--profile", "defensive"), 0)
                 with patch.object(wallet, "rpc", side_effect=lambda url,m,p: self.call(m,p)):
                     self.assertEqual(run("update"), 0)
-                old = wallet.read_state(folder)["snapshot"]
+                state = wallet.read_state(folder)
+                self.assertEqual(wallet.asset_preferences(state), ("WBTC", "WETH"))
+                old = state["snapshot"]
+                self.assertEqual(run("set-assets", "--bitcoin-token", "cbBTC", "--ethereum-token", "cbETH"), 0)
+                self.assertEqual(wallet.asset_preferences(wallet.read_state(folder)), ("cbBTC", "cbETH"))
+                self.assertEqual(len(wallet.read_state(folder)["asset_changes"]), 1)
                 self.assertEqual(run("set-profile", "balanced"), 0)
                 with patch.object(wallet, "rpc", side_effect=OSError("secret provider error")):
                     self.assertEqual(run("update"), 1)
@@ -68,6 +73,18 @@ class WalletTests(unittest.TestCase):
                     self.assertNotIn(secret, public)
                 self.assertFalse(result["strategy_connected"])
                 self.assertFalse(result["notifications_configured"])
+
+    def test_legacy_config_and_incomplete_snapshot(self):
+        state = dict(network="base", profile="defensive", initial_profile="defensive",
+                     profile_changes=[], status={"state":"ready"},
+                     snapshot=dict(timestamp=NOW, balances={"ETH":"1", "USDC":"2", "cbBTC":"0"}))
+        result = wallet.projection(state, NOW)
+        self.assertEqual((result["bitcoin_token"], result["ethereum_token"]), ("cbBTC", "ETH"))
+        self.assertTrue(result["stale"])
+        self.assertFalse(result["native_eth_reserved_only"])
+        self.assertIn("WBTC", result["observed_assets"])
+        self.assertNotIn("WBTC", result["snapshot"]["balances"])
+        self.assertNotEqual(result["token_contracts"]["WBTC"], result["token_contracts"]["WBTC-legacy"])
 
     def test_no_write_rpc(self):
         with self.assertRaises(ValueError):

@@ -196,14 +196,14 @@ def read_market(path,now):
 
 def payload(sessions,market,now=None,wallets=()):
     now=int(time.time()) if now is None else now
-    return dict(version="0.24.0",mode="paper_and_wallet_observation" if wallets else "paper_only",generated_at=stamp(now),
+    return dict(version="0.25.0",mode="paper_and_wallet_observation" if wallets else "paper_only",generated_at=stamp(now),
                 sessions=[read_session(folder,now,market) for folder in sessions],
                 market=read_market(market,now),
                 wallets=[dashboard_wallet(folder,now) for folder in wallets])
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version="RebalanciumDashboard/0.24.0"
+    server_version="RebalanciumDashboard/0.25.0"
 
     def setup(self):
         super().setup()

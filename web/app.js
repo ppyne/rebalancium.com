@@ -217,11 +217,16 @@ function renderWallets(){
     head.append(node("h2",label(w.name)),status);card.append(head);
     if(!w.available){card.append(node("p",w.error,"muted small"));list.append(card);return;}
     card.append(node("p",label(w.network)+" · Profile preference: "+label(w.profile)));
+    card.append(node("p","Selected assets: "+w.bitcoin_token+" · "+w.ethereum_token+" · "+w.reserve,"muted small"));
     const dl=node("dl",null,"metrics");
-    for(const asset of w.observed_assets)metric(dl,asset,w.snapshot?.balances[asset]??"—");
+    for(const asset of w.observed_assets){
+      const role=asset==="ETH"?(w.native_eth_reserved_only?" (gas reserve)":" (legacy native ETH)"):
+        [w.bitcoin_token,w.ethereum_token,w.reserve].includes(asset)?" (selected)":" (observed only)";
+      metric(dl,asset+role,w.snapshot?.balances[asset]??"—");
+    }
     card.append(dl);
     if(w.snapshot)card.append(node("p","Block "+w.snapshot.block+" · "+new Date(w.snapshot.timestamp*1000).toISOString()+" · Unfinalized","muted small"));
-    card.append(node("p","Partial token inventory, not total portfolio value. Reserve: USDC. Strategy and email notifications not connected.","muted small"));
+    card.append(node("p","Partial token inventory, not total portfolio value. Gas budget not estimated yet. Strategy and email notifications not connected.","muted small"));
     if(w.status.error)card.append(node("p",w.status.error,"muted small"));
     list.append(card);
   });

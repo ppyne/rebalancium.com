@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.24.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.25.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -1883,3 +1883,37 @@ the unauthenticated HTTP dashboard can see the displayed balances; keep it
 on a trusted network, or use loopback only. No signing, spend approvals,
 orders or fund transfers are implemented. Keep the hardware wallet offline
 from this observation process.
+
+### Configurable wallet assets (0.25.0)
+
+New wallets select WBTC, WETH and native USDC by default. Native ETH is
+designated as the operational gas asset, separate from the selected
+investment assets. Existing wallets retain the legacy cbBTC/native ETH
+preference until explicitly changed. No assets are automatically exchanged.
+
+```sh
+python3 scripts/selfcustody.py --session reports/selfcustody-local set-assets \
+    --bitcoin-token WBTC --ethereum-token WETH
+python3 scripts/selfcustody.py --session reports/selfcustody-local update
+```
+
+The same options are available on init. BTC choices: WBTC, cbBTC.
+ETH choices: WETH, cbETH (staking derivative; not equivalent to ETH).
+Native USDC is fixed as the reserve. Changes are timestamped, preserve 
+the session and do not send transactions. All registered balances remain
+visible even when not selected; a pre-upgrade snapshot is incomplete
+until a new successful observation. Missing balances are not zeros.
+
+The registry uses explicitly pinned contracts for Base, Ethereum and
+Arbitrum. On Base WBTC refers to the [LayerZero representation](https://basescan.org/address/0x0555E30da8f98308EdB960aa94C0Db47230d2B9c);
+the [older Base representation](https://basescan.org/token/0x1ceA84203673764244E05693e42E6Ace62bE9BA5)
+is reported separately as WBTC-legacy, not selectable for future decisions.
+Other reference contracts: [WBTC Ethereum](https://www.wbtc.network/transparency),
+[WBTC Arbitrum](https://arbiscan.io/token/0x2f2a2543B76A4166549F7aaB2e75Bef0aefC5B0f),
+[WETH](https://www.coinbase.com/price/weth),
+[cbETH](https://www.coinbase.com/price/coinbase-wrapped-staked-eth).
+These identities do not establish liquidity, safe redemption or execution
+suitability. Validate actual quotes and bridge/custody risks before any
+future manual or automatic trading feature. No gas budget is estimated,
+no valuation of staking derivatives is implemented and no real-wallet
+strategy or notification is activated by this release.

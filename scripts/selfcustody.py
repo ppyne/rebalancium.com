@@ -22,6 +22,53 @@ NETWORKS = {
     "arbitrum": (42161, "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", "https://arb1.arbitrum.io/rpc"),
 }
 CBBTC = "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf"
+# Contract identity is chain-specific, never inferred from a ticker.
+# Base WBTC uses the LayerZero representation; the older Base contract
+# is tracked separately to avoid silently hiding balances.
+TOKEN_CONTRACTS = {
+    "base": {
+        "WBTC": ("0x0555E30da8f98308EdB960aa94C0Db47230d2B9c", 8),
+        "WBTC-legacy": ("0x1ceA84203673764244E05693e42E6Ace62bE9BA5", 8),
+        "WETH": ("0x4200000000000000000000000000000000000006", 18),
+        "cbETH": ("0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22", 18),
+    },
+    "ethereum": {
+        "WBTC": ("0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599", 8),
+        "WETH": ("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", 18),
+        "cbETH": ("0xBe9895146f7AF43049ca1c1AE358B0541Ea49704", 18),
+    },
+    "arbitrum": {
+        "WBTC": ("0x2f2a2543B76A4166549F7aaB2e75Bef0aefC5B0f", 8),
+        "WETH": ("0x82aF49447D8a07e3bd95BD0d56f35241523fBab1", 18),
+        "cbETH": ("0x1DEBd73E752bEaF79865Fd6446b0c970EaE7732f", 18),
+    },
+}
+BTC_CHOICES = ("WBTC", "cbBTC")
+ETH_CHOICES = ("WETH", "cbETH")
+
+
+def tokens(network):
+    return {"USDC": (NETWORKS[network][1], 6), "cbBTC": (CBBTC, 8),
+            **TOKEN_CONTRACTS[network]}
+
+
+def asset_preferences(state):
+    # Old sessions have no asset selection. Preserve the observed legacy
+    # pair until explicitly changed; do not imply an automatic conversion.
+    btc = state.get("bitcoin_token", "cbBTC")
+    eth = state.get("ethereum_token", "ETH")
+    if btc not in BTC_CHOICES or eth not in (*ETH_CHOICES, "ETH"):
+        raise ValueError("Invalid asset preferences")
+    return btc, eth
+
+
+def asset_arguments(parser, defaults=False):
+    parser.add_argument("--bitcoin-token", choices=BTC_CHOICES,
+                        default="WBTC" if defaults else None)
+    parser.add_argument("--ethereum-token", choices=ETH_CHOICES,
+                        default="WETH" if defaults else None)
+
+
 MAX_AGE = 900
 METHODS = {"eth_chainId", "eth_getBlockByNumber", "eth_getBalance", "eth_call"}
 
@@ -57,7 +104,7 @@ def units(value, decimals):
 
 
 def observe(state, call, now):
-    chain, usdc, _ = NETWORKS[state["network"]]
+    chain, _, _ = NETWORKS[state["network"]]
     if quantity(call("eth_chainId", [])) != chain:
         raise ValueError("RPC chain mismatch")
     block = call("eth_getBlockByNumber", ["latest", False])
@@ -69,7 +116,7 @@ def observe(state, call, now):
         raise ValueError("Block timestamp outside freshness limits")
     address = state["address"]
     balances = {"ETH": units(quantity(call("eth_getBalance", [address, tag])), 18)}
-    for symbol, contract, decimals in (("USDC", usdc, 6), ("cbBTC", CBBTC, 8)):
+    for symbol, (contract, decimals) in tokens(state["network"]).items():
         def token(data):
             return word(call("eth_call", [dict(to=contract, data=data), tag]))
         if token("0x313ce567") != decimals:
@@ -91,20 +138,29 @@ def read_state(folder):
             state["profile"] not in NAMES or
             not re.fullmatch(r"0x[0-9a-fA-F]{40}", state["address"])):
         raise ValueError("Invalid wallet session")
+    asset_preferences(state)
     return state
 
 
 def projection(state, now):
     snapshot = state.get("snapshot")
+    btc, eth = asset_preferences(state)
+    registry = tokens(state["network"])
+    observed_assets = ["ETH", *registry]
     # Explicit allowlist: never publish wallet address, recipient or RPC credentials.
     return dict(mode="selfcustody_read_only", network=state["network"],
                 profile=state["profile"], initial_profile=state["initial_profile"],
                 profile_changes=state["profile_changes"],
-                reserve="USDC", notifications_configured=False,
+                reserve="USDC", bitcoin_token=btc, ethereum_token=eth,
+                gas_token="ETH", native_eth_reserved_only=eth != "ETH",
+                asset_changes=state.get("asset_changes", []),
+                token_contracts={symbol: contract for symbol, (contract, _) in registry.items()},
+                notifications_configured=False,
                 status=state["status"], strategy_connected=False,
                 snapshot=snapshot, stale=(snapshot is None or
-                not -120 <= now - snapshot["timestamp"] <= MAX_AGE),
-                observed_assets=["ETH", "USDC", "cbBTC"])
+                not -120 <= now - snapshot["timestamp"] <= MAX_AGE or
+                not all(asset in snapshot["balances"] for asset in observed_assets)),
+                observed_assets=observed_assets)
 
 
 def dashboard_wallet(folder, now):
@@ -123,6 +179,8 @@ def main(argv=None):
     init.add_argument("--address", required=True)
     init.add_argument("--email", required=True)
     init.add_argument("--profile", choices=NAMES, required=True)
+    asset_arguments(init, defaults=True)
+    asset_arguments(sub.add_parser("set-assets"))
     sub.add_parser("status")
     sub.add_parser("update")
     sub.add_parser("set-profile").add_argument("profile", choices=NAMES)
@@ -145,13 +203,24 @@ def main(argv=None):
                     raise ValueError("Invalid notification email")
                 state = dict(schema=1, network=args.network, address=args.address,
                              email=args.email, profile=args.profile, initial_profile=args.profile, profile_changes=[],
-                             created_at=now, snapshot=None, status=dict(state="waiting", observed_at=stamp(now)))
+                             created_at=now, bitcoin_token=args.bitcoin_token, ethereum_token=args.ethereum_token,
+                             asset_changes=[], snapshot=None, status=dict(state="waiting", observed_at=stamp(now)))
             else:
                 state = read_state(folder)
             failed = False
             if args.action == "set-profile" and state["profile"] != args.profile:
                 state["profile_changes"].append([stamp(now), args.profile])
                 state["profile"] = args.profile
+            elif args.action == "set-assets":
+                if args.bitcoin_token is None and args.ethereum_token is None:
+                    raise ValueError("Specify at least one asset preference")
+                btc, eth = asset_preferences(state)
+                new_btc, new_eth = args.bitcoin_token or btc, args.ethereum_token or eth
+                if (new_btc, new_eth) != (btc, eth):
+                    state.setdefault("asset_changes", []).append(dict(
+                        timestamp=stamp(now), previous_bitcoin=btc, previous_ethereum=eth,
+                        bitcoin_token=new_btc, ethereum_token=new_eth))
+                    state.update(bitcoin_token=new_btc, ethereum_token=new_eth)
             elif args.action == "update":
                 try:
                     url = os.environ.get("REBALANCIUM_RPC_URL") or NETWORKS[state["network"]][2]

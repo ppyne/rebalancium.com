@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.25.0 - 2026-12-24
+
+- Add chain-specific ERC-20 registry with WBTC/WETH defaults and selectable cbBTC/cbETH alternatives.
+- Keep native ETH separate as the gas asset for new sessions; retain legacy session preferences until explicitly changed.
+- Observe all registered balances independently of asset selections, including both Base WBTC representations.
+- Support timestamped asset preference changes and distinguish incomplete pre-upgrade observations.
+- No swaps, gas budget estimates or real-wallet strategy execution.
+
 ## 0.24.0 - 2026-12-24
 
 - Add local read-only EVM wallet sessions with timestamped profile preference changes.
