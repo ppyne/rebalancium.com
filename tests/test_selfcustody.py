@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from scripts import selfcustody as wallet
 
 ADDRESS = "0x" + "1" * 40
@@ -85,6 +86,47 @@ class WalletTests(unittest.TestCase):
         self.assertIn("WBTC", result["observed_assets"])
         self.assertNotIn("WBTC", result["snapshot"]["balances"])
         self.assertNotEqual(result["token_contracts"]["WBTC"], result["token_contracts"]["WBTC-legacy"])
+
+    def test_base_probe_fallback(self):
+        calls = []
+        def mock(url, method, params):
+            calls.append((url, method))
+            if url == wallet.NETWORKS["base"][2]:
+                raise HTTPError(url, 403, "secret text", {}, None)
+            return self.call(method, params)
+        with patch.object(wallet, "rpc", side_effect=mock):
+            snapshot, status = wallet.provider_poll(dict(network="base", address=ADDRESS), NOW)
+        self.assertEqual(status["provider"], "Base official")
+        self.assertEqual(status["fallback_attempts"][0]["reason"], "HTTP 403")
+        self.assertEqual(calls[0], (wallet.NETWORKS["base"][2], "eth_chainId"))
+        self.assertTrue(all(url == wallet.BASE_FALLBACK for url, _ in calls[1:]))
+        self.assertEqual(snapshot["balances"]["USDC"], "12.345678")
+        self.assertNotIn("secret", json.dumps(status))
+
+    def test_no_fallback_after_probe_or_custom_failure(self):
+        calls = []
+        def mock(url, method, params):
+            calls.append((url, method))
+            return "0x1" if method == "eth_chainId" else self.call(method, params)
+        with patch.object(wallet, "rpc", side_effect=mock):
+            with self.assertRaisesRegex(wallet.ObservationFailure, "RPC chain mismatch"):
+                wallet.provider_poll(dict(network="base", address=ADDRESS), NOW)
+        self.assertEqual(len(calls), 1)
+        with patch.object(wallet, "rpc", side_effect=HTTPError("https://secret.invalid/key", 403, "secret", {}, None)) as rpc:
+            with self.assertRaisesRegex(wallet.ObservationFailure, "custom: eth_chainId: HTTP 403") as ctx:
+                wallet.provider_poll(dict(network="base", address=ADDRESS), NOW, "https://secret.invalid/key")
+            self.assertEqual(rpc.call_count, 1)
+            self.assertNotIn("secret", str(ctx.exception))
+
+    def test_no_fallback_after_balance_failure(self):
+        def mock(url, method, params):
+            if method == "eth_getBalance":
+                raise OSError("private RPC detail")
+            return self.call(method, params)
+        with patch.object(wallet, "rpc", side_effect=mock) as rpc:
+            with self.assertRaisesRegex(wallet.ObservationFailure, "eth_getBalance: network or I/O failure"):
+                wallet.provider_poll(dict(network="base", address=ADDRESS), NOW)
+            self.assertTrue(all(c.args[0] == wallet.NETWORKS["base"][2] for c in rpc.call_args_list))
 
     def test_no_write_rpc(self):
         with self.assertRaises(ValueError):

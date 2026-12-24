@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.1 - 2026-12-24
+
+- Prefer PublicNode for Base; fall back to the official endpoint only before address-bearing requests.
+- Add sanitized RPC stage, provider and HTTP status diagnostics without leaking credentials.
+- Retain the last complete snapshot and halt on wrong-chain or later RPC failures.
+- Keep custom endpoints exclusive and all wallet operations read-only.
+
 ## 0.25.0 - 2026-12-24
 
 - Add chain-specific ERC-20 registry with WBTC/WETH defaults and selectable cbBTC/cbETH alternatives.

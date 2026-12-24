@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import sys
 import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
@@ -17,7 +18,7 @@ else:
     from paper_session import NAMES, atomic_json, stamp
 
 NETWORKS = {
-    "base": (8453, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "https://mainnet.base.org"),
+    "base": (8453, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "https://base-rpc.publicnode.com"),
     "ethereum": (1, "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", None),
     "arbitrum": (42161, "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", "https://arb1.arbitrum.io/rpc"),
 }
@@ -71,6 +72,79 @@ def asset_arguments(parser, defaults=False):
 
 MAX_AGE = 900
 METHODS = {"eth_chainId", "eth_getBlockByNumber", "eth_getBalance", "eth_call"}
+# Fail over only during chain-ID probing, before sending a wallet address.
+BASE_FALLBACK = "https://mainnet.base.org"
+SAFE_VALIDATION = {
+    "RPC chain mismatch", "Invalid RPC quantity", "Invalid ERC-20 response",
+    "Invalid block hash", "Block timestamp outside freshness limits",
+    "Unexpected token decimals", "Block changed during observation",
+    "RPC block moved backwards", "RPC request failed", "Invalid RPC response",
+    "HTTPS RPC required",
+}
+RPC_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError)
+
+
+class ObservationFailure(ValueError):
+    def __init__(self, provider, stage, reason, attempts):
+        super().__init__(f"{provider}: {stage}: {reason}")
+        self.provider = provider
+        self.stage = stage
+        self.attempts = attempts
+
+
+def safe_error(exc):
+    # Never include arbitrary server responses, URLs, credentials or addresses.
+    if isinstance(exc, HTTPError):
+        return f"HTTP {exc.code}" if type(exc.code) is int else "HTTP failure"
+    if isinstance(exc, TimeoutError):
+        return "request timed out"
+    if isinstance(exc, URLError):
+        return "network connection failed"
+    if isinstance(exc, OSError):
+        return "network or I/O failure"
+    if isinstance(exc, ValueError) and str(exc) in SAFE_VALIDATION:
+        return str(exc)
+    return "invalid or incomplete RPC response"
+
+
+def provider_poll(state, now, override=None):
+    network = state["network"]
+    default = NETWORKS[network][2]
+    if override is not None:
+        candidates = [("custom", override)]
+    elif network == "base":
+        candidates = [("PublicNode", default), ("Base official", BASE_FALLBACK)]
+    else:
+        candidates = [("network default", default)]
+    attempts = []
+    for provider, url in candidates:
+        stage = "eth_chainId"
+        try:
+            if not url or urlsplit(url).scheme != "https" or not urlsplit(url).hostname:
+                raise ValueError("HTTPS RPC required")
+            probe = rpc(url, "eth_chainId", [])
+        except RPC_ERRORS as exc:
+            reason = safe_error(exc)
+            attempts.append(dict(provider=provider, stage=stage, reason=reason))
+            continue
+        # A wrong chain is a configuration/security fault, not a reason to
+        # silently switch providers. Later failures also halt this poll.
+        def call(method, params):
+            nonlocal stage
+            stage = method
+            if method == "eth_call":
+                symbol = next((name for name, (contract, _) in tokens(network).items()
+                               if contract == params[0]["to"]), "registered token")
+                stage += " " + symbol
+                stage += " decimals" if params[0]["data"] == "0x313ce567" else " balance"
+            return probe if method == "eth_chainId" else rpc(url, method, params)
+        try:
+            snapshot = observe(state, call, now)
+            return snapshot, dict(state="ready", observed_at=stamp(now), provider=provider,
+                                  fallback_attempts=attempts)
+        except RPC_ERRORS as exc:
+            raise ObservationFailure(provider, stage, safe_error(exc), attempts) from None
+    raise ObservationFailure(provider, stage, reason, attempts) from None
 
 
 def rpc(url, method, params):
@@ -78,9 +152,11 @@ def rpc(url, method, params):
         raise ValueError("RPC method not permitted")
     req = Request(url, data=json.dumps(dict(jsonrpc="2.0", id=1, method=method,
                                            params=params)).encode(),
-                  headers={"Content-Type": "application/json"})
+                  headers={"Content-Type": "application/json", "User-Agent": "Rebalancium/0.25.1", "Accept": "application/json"})
     with urlopen(req, timeout=15) as response:
         result = json.loads(response.read(65537))
+    if not isinstance(result, dict):
+        raise ValueError("Invalid RPC response")
     if result.get("id") != 1 or "result" not in result or "error" in result:
         raise ValueError("RPC request failed")
     return result["result"]
@@ -223,15 +299,13 @@ def main(argv=None):
                     state.update(bitcoin_token=new_btc, ethereum_token=new_eth)
             elif args.action == "update":
                 try:
-                    url = os.environ.get("REBALANCIUM_RPC_URL") or NETWORKS[state["network"]][2]
-                    if not url or urlsplit(url).scheme != "https" or not urlsplit(url).hostname:
-                        raise ValueError("HTTPS RPC required")
-                    state["snapshot"] = observe(state, lambda m, p: rpc(url, m, p), now)
-                    state["status"] = dict(state="ready", observed_at=stamp(now))
-                except (OSError, ValueError, KeyError, TypeError, AttributeError):
-                    # Do not publish raw provider errors: they can contain credentials.
+                    snapshot, status = provider_poll(state, now, os.environ.get("REBALANCIUM_RPC_URL") or None)
+                    state["snapshot"], state["status"] = snapshot, status
+                except ObservationFailure as exc:
                     state["status"] = dict(state="halted", observed_at=stamp(now),
-                                           error="RPC observation failed; previous snapshot retained")
+                                           provider=exc.provider, stage=exc.stage,
+                                           fallback_attempts=exc.attempts,
+                                           error=str(exc) + "; previous snapshot retained")
                     failed = True
             if args.action != "status":
                 atomic_json(path, state)

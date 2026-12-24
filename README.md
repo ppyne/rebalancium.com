@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.25.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.25.1 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -1917,3 +1917,23 @@ suitability. Validate actual quotes and bridge/custody risks before any
 future manual or automatic trading feature. No gas budget is estimated,
 no valuation of staking derivatives is implemented and no real-wallet
 strategy or notification is activated by this release.
+
+### RPC resilience and diagnostics (0.25.1)
+
+Base now prefers PublicNode (https://base-rpc.publicnode.com), with the
+official Base RPC (https://mainnet.base.org) as fallback only when the
+initial chain-ID request fails. Neither wallet address nor balances are
+sent during that probe. Once a provider responds, the entire observation
+uses that provider; a wrong chain ID or failure during balance reads
+halts the update, preserving the previous snapshot. Explicit
+REBALANCIUM_RPC_URL overrides disable automatic fallback. For example:
+
+```sh
+REBALANCIUM_RPC_URL=https://base-rpc.publicnode.com \
+python3 scripts/selfcustody.py --session reports/selfcustody-local update
+```
+
+The dashboard shows provider, failed RPC stage and safe failure reason
+(including HTTP status), never the raw URL, raw provider message or
+credentials. The software remains read-only. Public RPCs are not
+guaranteed to be available, correct or unrestricted.
