@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.28.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.29.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -2172,3 +2172,91 @@ The wallet name, valuation and observed transaction hashes are visible to
 any authorized client of the local observatory; hashes can indirectly reveal
 public addresses. Do not expose the dashboard to the public internet.
 No signing, orders, live strategy or new emails are enabled.
+
+### Shadow portfolio advisor (0.29.0)
+
+The self-custody workspace can now display an **experimental indicative**
+allocation for an individual wallet. It never uses the simulated account's
+NAV, allocation or profile to size real-wallet targets. It uses the selected
+wallet's own profile and observed selected-asset capital (USDC plus the
+chosen Bitcoin and Ethereum tokens); native ETH is a separate gas reserve.
+
+Initialize once, using an existing paper session and market monitor:
+
+```sh
+python3 scripts/portfolio_advisor.py --session reports/selfcustody-ledger init \
+    --paper-session reports/paper-personal \
+    --market-db reports/market-health/health.sqlite3
+python3 scripts/portfolio_advisor.py --session reports/selfcustody-ledger update
+python3 scripts/portfolio_advisor.py --session reports/selfcustody-ledger status
+```
+
+The advisor reads the paper session's checksummed committed report and
+reconstructed four-sensor daily hysteresis gate. Both its signal close and
+the most recent hourly close must agree with the corresponding market
+monitor reference, with a timely usable poll recorded for each. The source
+must be current and the completed signal must not have a skipped execution.
+If the monitor was started after the first paper signal, the advisor can
+remain blocked until a subsequent corroborated daily decision.
+
+With the gate open, equal BTC/ETH exposure is capped at 80% and scaled down
+to a 30% forecast annualized volatility target using 720 hourly log returns;
+with the gate closed the risky target is zero. The advisor applies the
+existing mathematical profile rules to actual selected wallet NAV and its
+highest observed value since the first complete valuation: conservative
+95% trailing floor with multiplier 3, defensive 90% with multiplier 3,
+balanced linear exposure reduction over a 15% drawdown, growth 80%
+trailing floor with multiplier 5. These are exposure limits, not guarantees
+against loss. This Python shadow calculation is not the frozen C++ paper
+execution engine or a validated live trading strategy. Wrapped token marks
+may diverge from the underlying price; the market signal uses underlyings.
+
+The observed peak uses sampled wallet values, not intraday highs. All
+post-baseline movement candidates must be manually reconciled. Confirmed
+external deposits or withdrawals, incomplete selected valuation history,
+unselected holdings or a changed selected universe suspend the advisor until
+a future flow-adjusted reference/migration is implemented. Do not mark an
+external flow as internal to bypass this safeguard. Native ETH is never
+allocated to a trade.
+
+Default planning guards: five percentage point allocation band, minimum
+$5 per leg, assumed 30 bps non-gas swap friction, maximum 100 bps estimated
+total friction per leg. Two transactions per leg at the gas worker's safety
+multiplier are budgeted; local estimates are not actual executable quotes.
+The advisor can abstain from small or expensive trades, including risk
+reduction, so indicated targets may remain unmet. It checks the current gas
+reserve and available USDC. The initial settings can be overridden at
+initialization with `--band-bps`, `--min-leg-cents`, `--swap-cost-bps`
+and `--max-cost-bps`. A proposal expires within ten minutes or by the next
+scheduled decision; view the current local dashboard before considering any
+action. It is not a transaction instruction.
+
+Run after the other observation workers:
+
+```cron
+4-59/5 * * * * cd /path/to/rebalancium.com && python3 scripts/portfolio_advisor.py --session reports/selfcustody-ledger update >> reports/selfcustody-ledger/advisor.log 2>&1
+```
+
+Mail is disabled by default. After inspecting the shadow view, optionally
+enable notifications using the existing local sendmail-compatible agent:
+
+```sh
+python3 scripts/portfolio_advisor.py --session reports/selfcustody-ledger enable-mail \
+    --from sender@example.com
+python3 scripts/portfolio_advisor.py --session reports/selfcustody-ledger update
+```
+
+The recipient is drawn from the existing private wallet configuration.
+The first materially actionable shadow allocation, subsequent significant
+changes (over 0.5 percentage point or $0.50, or a changed leg direction),
+and withdrawals of prior proposals can trigger an email. Identical
+proposals do not trigger repeated emails just because they were recomputed
+or their expiry changed. The email may have expired by the time it is
+read: consult the latest dashboard instead. Successful local agent
+submission is not proof of delivery. A failed submission retains the pending
+event for retry while valid; a crash between submission and saving its
+acknowledgment can result in a duplicate with the same Message-ID.
+Use `disable-mail` to stop these emails (re-enabling creates a new journal).
+No private keys, swap router access, transaction construction, signing,
+automatic yield deployment or execution is included. The frozen paper
+engine remains unchanged.

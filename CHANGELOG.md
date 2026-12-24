@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.29.0 - 2026-12-24
+
+- Add a read-only shadow portfolio advisor using corroborated paper market signals and actual selected wallet value.
+- Apply profile-specific protection limits, gas, minimum leg and estimated friction guards.
+- Display current indicative target and proposal in the self-custody workspace.
+- Add opt-in material-change and cancellation email journal, separate from demo alerts.
+- Halt on incomplete or changed market/wallet data, unreconciled movements and external flows. No executable quotes, signing or orders.
+
 ## 0.28.0 - 2026-12-24
 
 - Add separate self-custody workspace with wallet selection, recent value chart, asset allocation, capital accounting and gas status.

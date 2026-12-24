@@ -245,12 +245,15 @@ def dashboard_wallet(folder, now):
             from .gas_reserve import dashboard_gas
             from .wallet_valuation import dashboard_valuation
             from .transaction_ledger import dashboard_ledger
+            from .portfolio_advisor import dashboard_advisor
         else:
             from gas_reserve import dashboard_gas
             from wallet_valuation import dashboard_valuation
             from transaction_ledger import dashboard_ledger
+            from portfolio_advisor import dashboard_advisor
         valuation=dashboard_valuation(folder, now)
-        return dict(name=folder.name, available=True, gas=dashboard_gas(folder, now),
+        gas=dashboard_gas(folder, now)
+        return dict(name=folder.name, available=True, gas=gas, advisor=dashboard_advisor(folder, now, valuation, gas),
                     valuation=valuation, ledger=dashboard_ledger(folder, now, valuation.get("movements", [])),
                     **projection(read_state(folder), now))
     except (OSError, ValueError, KeyError, TypeError):

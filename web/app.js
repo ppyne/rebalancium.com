@@ -256,6 +256,23 @@ function renderWallets(){
   const v=w.valuation||{state:"not_configured"},latest=v.latest,gas=w.gas||{state:"not_configured"},g=gas.snapshot,ledger=w.ledger||{state:"not_configured"};
   const head=node("div",null,"wallet-detail-heading"),heading=node("div");heading.append(node("h2",label(w.name)),node("p",label(w.network)+" · "+label(w.profile)+" · "+[w.bitcoin_token,w.ethereum_token,w.reserve].join(" / "),"muted small"));
   head.append(heading,node("span","Read-only wallet","pill neutral"));detail.append(head);
+  const advisor=w.advisor||{state:"not_configured"},ad=walletPanel("Portfolio advisor · shadow",advisor.state);
+  ad.append(node("p",advisor.reason||"Initialize the local advisor to evaluate the selected wallet.","small"));
+  const advice=node("dl",null,"market-metrics metrics");
+  metric(advice,"Profile",label(advisor.profile||w.profile));
+  metric(advice,"Market gate",advisor.signal?advisor.signal.gate_open?"Open":"Closed":"—");
+  metric(advice,"Signal (UTC)",walletDate(advisor.signal?.signal));
+  metric(advice,"Expiry (UTC)",walletDate(advisor.expires_at));
+  metric(advice,"Estimated friction",money(advisor.estimated_cost_usd));
+  metric(advice,"Email alerts",advisor.notifications_enabled?"Enabled":"Not configured");
+  ad.append(advice);
+  const usable=!offline&&advisor.state==="proposal";
+  if(advisor.targets_bps){
+    walletTable(ad,["Asset","Current weight","Indicative target","Indicative change"],Object.entries(advisor.targets_bps).map(([asset,target])=>
+      [asset,pct(advisor.actual_pct?.[asset]),pct(target/100),usable&&advisor.legs_cents?.[asset]!=null?money(advisor.legs_cents[asset]/100):"—"]),"No allocation evaluated.");
+  }
+  if(advisor.mail_error)ad.append(node("p",advisor.mail_error,"wallet-warning"));
+  ad.append(node("p","Experimental shadow calculation. No executable quote, order, signing or automatic investment. Review all costs before acting.","muted small"));detail.append(ad);
   const grids=node("div",null,"detail-grid wallet-grid");
   const value=walletPanel("Portfolio value",v.state),current=!offline&&!v.stale&&v.state==="ready";
   value.append(node("div",money(latest?.total_usd),"amount"),node("p",latest?"Observed inventory · "+walletDate(latest.timestamp):"Waiting for a complete valuation","muted small"));
@@ -281,7 +298,7 @@ function renderWallets(){
   if(latest?.missing.length)assets.append(node("p","Missing prices: "+latest.missing.join(", ")+" · Priced subtotal: "+money(latest.subtotal_usd),"wallet-warning"));detail.append(assets);
   const lower=node("div",null,"detail-grid wallet-grid"),gasCard=walletPanel("Gas reserve",gas.state),connection=walletPanel("Observation status",w.status.state);
   const gm=node("dl",null,"metrics");if(g){metric(gm,"Native ETH",g.balance_eth);metric(gm,"Planning reserve (ETH)",g.budget_eth);metric(gm,"Shortfall (ETH)",g.shortfall_eth);metric(gm,"Estimated operations",String(g.planning_operations));}metric(gm,"Email alerts",gas.notifications_enabled?"Enabled":"Not configured");gasCard.append(gm,node("p","Planning estimate, not a swap quote.","muted small"));if(gas.status?.error)gasCard.append(node("p",gas.status.error,"wallet-warning"));if(gas.status?.mail_error)gasCard.append(node("p",gas.status.mail_error,"wallet-warning"));
-  const cm=node("dl",null,"metrics");metric(cm,"Last wallet block",String(w.snapshot?.block??"—"));metric(cm,"Observed",walletDate(w.snapshot?.timestamp));metric(cm,"RPC provider",w.status.provider||"—");metric(cm,"Strategy connection","Not connected");connection.append(cm);if(w.status.error)connection.append(node("p",w.status.error,"wallet-warning"));for(const attempt of w.status.fallback_attempts||[])connection.append(node("p",attempt.provider+" · "+attempt.reason,"muted small"));lower.append(gasCard,connection);detail.append(lower);
+  const cm=node("dl",null,"metrics");metric(cm,"Last wallet block",String(w.snapshot?.block??"—"));metric(cm,"Observed",walletDate(w.snapshot?.timestamp));metric(cm,"RPC provider",w.status.provider||"—");metric(cm,"Strategy connection",advisor.state==="not_configured"?"Not configured":"Shadow only");connection.append(cm);if(w.status.error)connection.append(node("p",w.status.error,"wallet-warning"));for(const attempt of w.status.fallback_attempts||[])connection.append(node("p",attempt.provider+" · "+attempt.reason,"muted small"));lower.append(gasCard,connection);detail.append(lower);
   const movements=walletPanel("Cash-flow reconciliation",v.pending_movements?"pending":null);
   walletTable(movements,["Observed (UTC)","Block","Candidate","Balance changes","Journal matches","Deposit","Withdrawal"],(v.movements||[]).map(m=>{const match=ledger.matches?.[String(m.block)];const hint=match?match.count+" found"+(match.covered?"":" · pending coverage"):"—";const el=node("span",hint);if(match)el.title=match.hashes.join("\n");return [walletDate(m.timestamp),String(m.block),label(m.kind),deltaText(m.changes),el,m.reconciled?money(m.deposit_usd):"Unreconciled",m.reconciled?money(m.withdrawal_usd):"—"];}),"No detected balance movements.");
   movements.append(node("p","Net observed changes are not proven external flows; confirm actual deposits and withdrawals in the CLI.","muted small"));detail.append(movements);
