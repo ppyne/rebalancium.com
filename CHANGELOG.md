@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.0 - 2026-12-24
+
+- Add prospective individual paper sessions with public hourly market data and pinned engine.
+- Support timestamped profile changes while preserving holdings, high-water mark and history.
+- Reject incomplete data, suppress missed paper fills, and publish auditable snapshots.
+- Expose hypothetical productive-cash APY and document operational failure policies.
+
 ## 0.17.0 - 2026-12-24
 
 - Freeze four research profiles for qualification, joint shock/cost/delay scenarios and time-to-gain metrics.

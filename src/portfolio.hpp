@@ -4,6 +4,20 @@
 
 // A shared cash account, multiple spot holdings, and causal trend/volatility
 // decisions on exact common closes. No leverage, shorting, or forward fill.
+struct IndividualProfile {
+    std::string name;
+    double floor,multiplier;
+    bool balanced;
+};
+
+IndividualProfile individual_profile(const std::string& name) {
+    if(name=="conservative") return {name,.95,3,false};
+    if(name=="defensive") return {name,.90,3,false};
+    if(name=="balanced") return {name,.90,3,true};
+    if(name=="growth") return {name,.80,5,false};
+    throw std::runtime_error("Unknown individual profile: "+name);
+}
+
 struct PortfolioConfig {
     Config account;
     std::vector<std::pair<std::string,std::string>> assets,observers;
@@ -19,7 +33,9 @@ struct PortfolioConfig {
     int entry_quorum=-1,exit_quorum=-1;
     double entry_breadth=.75,exit_breadth=.50,strong_trend=.20,strong_vol=.50;
     std::vector<std::string> excluded_signals;
-    std::string start,end,equity,journal,correlations,diagnostics;
+    std::string start,end,equity,journal,correlations,diagnostics,individual;
+    std::vector<std::pair<std::int64_t,IndividualProfile>> profile_changes;
+    std::vector<std::pair<std::int64_t,std::int64_t>> individual_skips;
     PortfolioConfig() { account.weight=.55; account.step=24; }
 };
 
@@ -47,6 +63,9 @@ void portfolio_usage() {
       "  --confirm N          Consecutive qualifying checks for risk increases (2)\n"
       "  --controllers 0|1   Enable four cash-start controller experiments (0)\n"
       "  --protection 0|1   Add capital-protection experiments and periodic controls (0)\n"
+      "  --individual PROFILE  Cash-start individual account (requires protection)\n"
+      "  --profile-at DATE=PROFILE  Apply at first scheduled decision at/after DATE\n"
+      "  --individual-skip FROM,TO  Suppress individual fills on inclusive close range\n"
       "  --floor P --floor-multiplier N --drawdown-limit P --recovery-increment P\n"
       "  --entry-breadth P --exit-breadth P   Controller thresholds (75%,50%)\n"
       "  --ma sma|ema      Trend moving average (sma)\n"
@@ -111,6 +130,19 @@ PortfolioConfig parse_portfolio(int argc,char** argv) {
             if(v!="0" && v!="1") throw std::runtime_error("Expected --protection 0 or 1");
             g.protection=v=="1";
         }
+        else if(k=="--individual") { individual_profile(v); g.individual=v; }
+        else if(k=="--profile-at") {
+            auto pos=v.find('=');
+            if(pos==std::string::npos) throw std::runtime_error("Expected DATE=PROFILE");
+            g.profile_changes.emplace_back(timestamp(v.substr(0,pos)),individual_profile(v.substr(pos+1)));
+        }
+        else if(k=="--individual-skip") {
+            auto pos=v.find(',');
+            if(pos==std::string::npos) throw std::runtime_error("Expected FROM,TO");
+            auto from=timestamp(v.substr(0,pos)),to=timestamp(v.substr(pos+1));
+            if(from>to) throw std::runtime_error("Invalid skip range");
+            g.individual_skips.emplace_back(from,to);
+        }
         else if(k=="--floor") g.floor_fraction=number(v)/100;
         else if(k=="--floor-multiplier") g.floor_multiplier=number(v);
         else if(k=="--drawdown-limit") g.drawdown_limit=number(v)/100;
@@ -172,6 +204,12 @@ PortfolioConfig parse_portfolio(int argc,char** argv) {
        g.floor_multiplier<=0 || g.drawdown_limit<=0 || g.drawdown_limit>=1 ||
        g.recovery_increment<=0 || g.recovery_increment>1))
         throw std::runtime_error("Invalid protection parameters; requires controllers");
+    if((!g.individual.empty() && (!g.protection || g.execution_delay!=0)) ||
+       (g.individual.empty() && (!g.profile_changes.empty() || !g.individual_skips.empty())))
+        throw std::runtime_error("Individual account requires protection and zero additional delay");
+    for(std::size_t j=1;j<g.profile_changes.size();++j)
+        if(g.profile_changes[j-1].first>=g.profile_changes[j].first)
+            throw std::runtime_error("Profile changes must be strictly chronological");
     if(!g.diagnostics.empty() && !g.controllers)
         throw std::runtime_error("Diagnostics requires --controllers 1");
     std::vector<std::string> sensors;
@@ -384,6 +422,8 @@ int portfolio(int argc,char** argv) {
     if(q.size()<2) throw std::runtime_error("Not enough common quotes");
     auto start=g.start.empty()?warmup:index(g.start),last=g.end.empty()?q.size()-1:index(g.end);
     if(start<warmup || start>=last) throw std::runtime_error("Not enough common warm-up or evaluation intervals");
+    for(const auto& change:g.profile_changes)
+        if(change.first<=q[start].seconds) throw std::runtime_error("Profile change must follow session start");
     if(!g.shock_at.empty()) {
         auto shock=index(g.shock_at);
         if(shock<=start || shock>last) throw std::runtime_error("Shock must fall inside evaluation after start");
@@ -438,9 +478,13 @@ int portfolio(int argc,char** argv) {
     const auto protection_start=accounts.size();
     if(g.protection) {
         for(const char* name:{"capital_floor","trailing_floor","drawdown_control","recovery_control"})
-            accounts.emplace_back(name,c.capital,0,n,q[start].seconds);
+            accounts.emplace_back(!g.individual.empty() && std::string(name)=="trailing_floor"?"individual":name,
+                                  c.capital,0,n,q[start].seconds);
         for(int p:{20,40}) accounts.emplace_back("periodic_"+std::to_string(p),c.capital,p/100.,n,q[start].seconds);
     }
+    const auto individual_index=protection_start+1;
+    auto selected_profile=individual_profile(g.individual.empty()?"defensive":g.individual);
+    std::size_t next_profile=0;
     const auto controller_end=accounts.size();
     std::vector<std::pair<std::size_t,double>> low_band;
     if(g.benchmarks) for(int percent:{10,20,30,40}) {
@@ -482,6 +526,7 @@ int portfolio(int argc,char** argv) {
                   <<accounts[dynamic[j]].ledger.name<<"_target_risky_pct";
         if(g.controllers) equity<<",cash_start_regime,hysteresis_open,trend_strength_pct,adaptive_vol_cap_pct";
         if(!g.observers.empty()) equity<<",held_breadth_pct,observatory_breadth_pct";
+        if(!g.individual.empty()) equity<<",individual_profile,individual_execution_skipped";
         equity<<'\n';
     }
     if(journal.is_open())
@@ -502,6 +547,7 @@ int portfolio(int argc,char** argv) {
     auto drawdown_cap=[&](const SharedPortfolio& a) {
         return std::clamp(1-(1-a.ledger.previous/a.ledger.peak)/g.drawdown_limit,0.,1.);
     };
+    bool skipped_individual=false;
     auto record=[&](std::size_t i,bool check) {
         if(diagnostics.is_open()) {
             diagnostics<<q[i].date<<','<<q[i].seconds<<','<<accounts[5].ledger.nav()<<','<<accounts[6].ledger.nav();
@@ -537,6 +583,7 @@ int portfolio(int argc,char** argv) {
             if(check) equity<<','<<100*held_breadth<<','<<100*all_breadth;
             else equity<<",,";
         }
+        if(!g.individual.empty()) equity<<','<<selected_profile.name<<','<<skipped_individual;
         equity<<'\n';
     };
     record(start,false);
@@ -550,9 +597,15 @@ int portfolio(int argc,char** argv) {
     for(std::size_t i=start+1;i<=last;++i) {
         std::vector<bool> was_cash;
         for(auto& a:accounts) { was_cash.push_back(a.all_cash()); a.mark(q[i-1],q[i],c.apy); }
+        skipped_individual=false;
+        bool profile_changed=false;
         bool check=(i-start-1)%c.step==0;
         if(check) {
             auto k=i-1;
+            while(next_profile<g.profile_changes.size() && g.profile_changes[next_profile].first<=q[k].seconds) {
+                profile_changed|=selected_profile.name!=g.profile_changes[next_profile].second.name;
+                selected_profile=g.profile_changes[next_profile++].second;
+            }
             auto cov=portfolio_covariance(q,logs,k,g.volatility);
             std::vector<double> normal(n),exit(n);
             std::size_t bullish=0,held_bullish=0,active_bullish=0;
@@ -617,8 +670,11 @@ int portfolio(int argc,char** argv) {
                     return w;
                 };
                 targets.push_back(protected_weights(floor_cap(accounts[protection_start],g.floor_fraction*c.capital)));
-                targets.push_back(protected_weights(floor_cap(accounts[protection_start+1],
-                                                               g.floor_fraction*accounts[protection_start+1].ledger.peak)));
+                const auto& individual=accounts[individual_index].ledger;
+                double trailing_cap=g.individual.empty()?floor_cap(accounts[individual_index],g.floor_fraction*individual.peak):
+                    selected_profile.balanced?budget*std::clamp(1-(1-individual.previous/individual.peak)/.15,0.,1.):
+                    selected_profile.multiplier*std::max(0.,1-selected_profile.floor*individual.peak/individual.previous);
+                targets.push_back(protected_weights(trailing_cap));
                 targets.push_back(protected_weights(budget*drawdown_cap(accounts[protection_start+2])));
                 double desired=budget*drawdown_cap(accounts[protection_start+3]);
                 recovery_target=std::min(desired,recovery_target+g.recovery_increment);
@@ -652,6 +708,12 @@ int portfolio(int argc,char** argv) {
                 bool force=periodic || (protected_account && hysteresis_changed) || (aidx<protection_start && ((aidx>=7 && i==start+1) ||
                            (aidx>=8 && aidx<=9 && changed) ||
                            (aidx==10 && cash_changed) || (aidx>=11 && hysteresis_changed)));
+                if(!g.individual.empty() && aidx==individual_index) {
+                    force=force || profile_changed;
+                    if(std::any_of(g.individual_skips.begin(),g.individual_skips.end(),[&](const auto& range) {
+                        return range.first<=q[i].seconds && q[i].seconds<=range.second;
+                    })) { skipped_individual=true; continue; }
+                }
                 pending.push_back({aidx,i+g.execution_delay,
                     periodic || aidx==3 || aidx>=controller_end?i:k,
                     target,force,protection_limited});

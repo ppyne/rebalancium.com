@@ -3,11 +3,14 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.17.0 | **License:** BSD-3-Clause |
+**Version:** 0.18.0 | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
-Rebalancium is currently an offline research prototype. It does not connect
-to wallets, place orders, or execute blockchain transactions.
+**Preserve capital. Participate in growth. Minimize friction.**
+
+Rebalancium is a research and prospective paper-trading prototype. It can
+read public market data, but does not connect to wallets, place orders,
+or execute blockchain transactions.
 
 ## Build and test
 
@@ -1481,3 +1484,106 @@ date. This is offline paper trading: it does not fetch prices, send
 orders or persist live exchange state. For a genuine forward test,
 record the rules and start date before observing later data and do
 not revise them after seeing the results.
+
+## Individual paper sessions (0.18.0)
+
+The first prospective individual-account workflow uses the four qualified
+research policies without further parameter fitting. All start with cash and
+share the same BTC/ETH allocation and BTC/ETH/BNB/SOL market observatory:
+200-day SMA, 90-day momentum, 30-day covariance, a 75% entry signal (five
+daily checks), 50% exit signal (one check), 80% maximum risky sleeve,
+30% indicative volatility cap and 5 percentage-point per-asset band.
+The historical research profiles and risk budgets are **not guarantees**.
+
+| Profile | Protection method | Indicative risk budget |
+| --- | --- | --- |
+| conservative | 95% trailing floor, multiplier 3 | 5% |
+| defensive | 90% trailing floor, multiplier 3 | 10% |
+| balanced | exposure reduction as drawdown approaches 15% | 15% |
+| growth | 80% trailing floor, multiplier 5 | 20% |
+
+Each account has an independent session directory. Initialize a new session
+using public Binance hourly USDT spot closes (no API key), with 4,802
+contiguous warm-up closes per sensor. Data are delivered through
+[Binance public market data REST](https://developers.binance.com/en/docs/products/spot/rest-api);
+the reference prices are not executable DEX quotes. USDT is modelled as USD.
+Only settled hourly closes (at least 60 seconds old) are accepted.
+No previous historical positions are imported; initial simulated capital
+is cash at the most recent settled close. The first possible simulated
+fill is at the next close, and decisions occur every 24 hourly intervals
+relative to the session start.
+
+```sh
+python3 scripts/paper_session.py --session reports/paper-personal init \
+    --profile defensive --capital 100 --fee-bps 10 --fixed-fee 0.01
+python3 scripts/paper_session.py --session reports/paper-personal update
+python3 scripts/paper_session.py --session reports/paper-personal status
+```
+
+Run `update` every five minutes (e.g. cron, with absolute paths and the working
+directory set to the repository). Multiple polls within the same settled
+hour do not duplicate fills. Use an accurate UTC system clock and retain the
+session directory on persistent local storage. Do not retry continuously
+on rate limits; the next scheduled poll is sufficient.
+
+```sh
+*/5 * * * * cd /home/USER/dev/rebalancium.com && python3 scripts/paper_session.py --session reports/paper-personal update >> reports/paper-personal/poll.log 2>&1
+```
+
+An explicit change request is timestamped using the exchange clock. It
+takes effect at the first scheduled signal at or after the request
+(not immediately and never retrospectively). The account retains its
+cash, holdings, fees, original capital and high-water mark; all subsequent
+risk calculations use this same continuous history. A profile change
+may increase or decrease exposure and may incur costs.
+
+```sh
+python3 scripts/paper_session.py --session reports/paper-personal set-profile balanced
+```
+
+### Data failure policy
+
+- No fabricated prices, no forward filling: a timeout, invalid close, missing
+  hour, excessive clock drift or incompatible engine halts the update.
+- The previous accepted state and report are kept. Check `status.json` and
+  `status` for last accepted close, staleness and errors.
+- On recovery, require complete data for the entire gap. Indicators and
+  marks are reconstructed, but missed fills are suppressed for the individual
+  account. Even the latest close cannot be used for a simulated fill if it
+  is more than ten minutes old at the end of data acquisition. Normal
+  checks resume on the original schedule; a missed exit may therefore
+  leave the simulated account exposed. There is no automatic liquidation
+  on a missing quote and no guaranteed stop-loss.
+- Paper transactions are modelled at the reference close, with configured
+  fees, not at a verified live executable quote. No actual order is sent.
+  Summary benchmark paths are friction-model comparisons and do not have
+  the individual's outage restrictions.
+- Session updates use a local advisory lock, append-only accepted market
+  observations, deterministic replay, previous-report prefix validation,
+  and atomic replacement of the state pointer. Do not manually edit the
+  session JSON. A hash pins the executable; after rebuilding a different
+  version, create a new session rather than silently changing the experiment.
+  Back up session data. A crash may leave an unreferenced snapshot; only
+  the report referenced by state.json is committed.
+- Single data provider in this version. No fallback, cross-exchange quote
+  consensus, blockchain execution, stablecoin depeg or actual liquidity
+  model yet. Network availability is not a security guarantee.
+
+### Reports and productive cash
+
+`status` identifies the current report directory and shows the active
+and requested profile, last close, age, summary and skipped hours.
+The committed snapshot includes:
+- `equity.csv`: individual NAV, cash, holdings weights, target allocation,
+  forecast volatility, breadth, execution skip flag and active profile.
+- `trades.csv`: individual simulated legs, fees and target weights.
+- `summary.csv`: simulated account and control results.
+- `manifest.json`: source, engine hash, settings, profile change requests,
+  skipped ranges and report hashes.
+
+The initial cash model earns zero by default. To explore productive cash,
+initialize separate prospective paper sessions with identical settings and
+a hypothetical fixed `--cash-apy 2` or `--cash-apy 4`. Yield compounds by
+elapsed time, including in the cash benchmark. This is a scenario input,
+not measured lending APY or an actual deposit. A live yield series,
+protocol fees, depeg and withdrawal availability need separate validation.
