@@ -1,3 +1,4 @@
+from contextlib import closing
 import copy
 import json
 from pathlib import Path
@@ -77,7 +78,7 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(ledger.scan(WALLET,rpc,self.cursor,3)["cursor"]["block"],103)
         with self.assertRaises(ValueError):ledger.scan(WALLET,rpc,dict(block=100,hash=h(99)),3)
     def test_durable_cursor_and_failure(self):
-        with tempfile.TemporaryDirectory() as tmp, val.connect(Path(tmp)/ledger.PATH) as db:
+        with tempfile.TemporaryDirectory() as tmp, closing(val.connect(Path(tmp)/ledger.PATH)) as db, db:
             ledger.initialize(db,WALLET,dict(block=100,block_hash=h(100)))
             rpc=RPC([log("USDC",1,0)])
             def provider(w,now,override,observer):
@@ -94,6 +95,80 @@ class LedgerTests(unittest.TestCase):
             self.assertEqual(p["state"],"halted")
             self.assertEqual(p["scanned_through"],105)
             self.assertEqual(p["count"],1)
+    def test_bounded_catch_up_and_persistent_cursor(self):
+        with tempfile.TemporaryDirectory() as tmp, closing(val.connect(Path(tmp)/ledger.PATH)) as db:
+            with db:
+                ledger.initialize(db,WALLET,dict(block=100,block_hash=h(100)))
+            rpc=RPC([log("USDC",1,0)])
+            rpc.finalized=10000
+            def provider(w,now,override,observer):
+                return observer(w,rpc,now),dict(provider="mock")
+            with patch.object(sc,"provider_poll",side_effect=provider):
+                self.assertEqual(ledger.catch_up(db,WALLET,span=2000,batches=2,clock=lambda:NOW),0)
+                view=ledger.projection(db,WALLET,NOW)
+                self.assertEqual(view["scanned_through"],4100)
+                self.assertEqual(view["backlog_blocks"],5900)
+                self.assertEqual(view["status"]["batches_this_run"],2)
+                self.assertEqual(view["count"],1)
+                self.assertEqual(ledger.catch_up(db,WALLET,span=2000,batches=4,clock=lambda:NOW),0)
+                view=ledger.projection(db,WALLET,NOW)
+                self.assertEqual(view["state"],"ready")
+                self.assertEqual(view["scanned_through"],10000)
+                self.assertEqual(view["coverage_pct"],100)
+                self.assertEqual(view["count"],1)
+                self.assertEqual(view["status"]["batches_this_run"],3)
+
+    def test_range_failure_shrinks_next_span_without_losing_progress(self):
+        with tempfile.TemporaryDirectory() as tmp, closing(val.connect(Path(tmp)/ledger.PATH)) as db:
+            with db:
+                ledger.initialize(db,WALLET,dict(block=100,block_hash=h(100)))
+            rpc=RPC()
+            rpc.finalized=20000
+            def provider(w,now,override,observer):
+                if ledger.meta_read(db,w)["cursor"]["block"]>=2100:
+                    raise sc.ObservationFailure("mock","eth_getLogs","RPC request failed",[])
+                return observer(w,rpc,now),dict(provider="mock")
+            with patch.object(sc,"provider_poll",side_effect=provider) as poll:
+                self.assertEqual(ledger.catch_up(db,WALLET,clock=lambda:NOW),1)
+                self.assertEqual(ledger.catch_up(db,WALLET,clock=lambda:NOW+60),1)
+                self.assertEqual(poll.call_count,2)
+            view=ledger.projection(db,WALLET,NOW)
+            self.assertEqual(view["scanned_through"],2100)
+            self.assertEqual(view["status"]["next_span"],1000)
+            self.assertEqual(view["status"]["blocks_this_run"],2000)
+            def provider(w,now,override,observer):
+                return observer(w,rpc,now),dict(provider="mock")
+            with patch.object(sc,"provider_poll",side_effect=provider):
+                self.assertEqual(ledger.catch_up(db,WALLET,batches=8,clock=lambda:NOW+120),0)
+                view=ledger.projection(db,WALLET,NOW+120)
+                self.assertEqual(view["scanned_through"],10100)
+                self.assertEqual(view["status"]["next_span"],2000)
+
+    def test_integrity_failure_and_rate_limit(self):
+        with tempfile.TemporaryDirectory() as tmp, closing(val.connect(Path(tmp)/ledger.PATH)) as db:
+            with db:
+                ledger.initialize(db,WALLET,dict(block=100,block_hash=h(100)))
+            for stage,reason,retry in (("eth_getBlockByNumber","Block changed during observation",False),
+                                       ("eth_getLogs","HTTP 429",True)):
+                with patch.object(sc,"provider_poll",side_effect=sc.ObservationFailure("mock",stage,reason,[])) as poll:
+                    self.assertEqual(ledger.catch_up(db,WALLET,clock=lambda:NOW),1)
+                    self.assertEqual(poll.call_count,1)
+                view=ledger.projection(db,WALLET,NOW)
+                self.assertEqual(view["scanned_through"],100)
+                self.assertEqual(view["status"]["next_span"],2000)
+                self.assertEqual("retry_at" in view["status"],retry)
+
+    def test_soft_time_budget(self):
+        with tempfile.TemporaryDirectory() as tmp, closing(val.connect(Path(tmp)/ledger.PATH)) as db:
+            with db:
+                ledger.initialize(db,WALLET,dict(block=100,block_hash=h(100)))
+            rpc=RPC()
+            rpc.finalized=10000
+            with patch.object(sc,"provider_poll",side_effect=lambda w,n,o,observer:(observer(w,rpc,n),dict(provider="mock"))):
+                ticks=iter([0,41])
+                self.assertEqual(ledger.catch_up(db,WALLET,clock=lambda:NOW,monotonic=lambda:next(ticks)),0)
+            self.assertEqual(ledger.projection(db,WALLET,NOW)["scanned_through"],2100)
+
     def test_fee_coverage(self):
         r=dict(gasUsed="0x10",effectiveGasPrice="0x10")
         self.assertEqual(ledger.known_fee("base",r,False),(None,None))

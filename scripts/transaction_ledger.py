@@ -3,6 +3,7 @@
 import argparse
 from contextlib import closing
 import json
+import fcntl
 import os
 from pathlib import Path
 import re
@@ -18,8 +19,14 @@ else:
 
 PATH = "transactions.sqlite3"
 TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
-DEFAULT_SPAN = 500
 MAX_SPAN = 2000
+DEFAULT_SPAN = MAX_SPAN
+DEFAULT_BATCHES = 4
+MAX_BATCHES = 16
+DEFAULT_SECONDS = 40
+MAX_SECONDS = 300
+BACKOFF_SECONDS = 120
+GROW_AFTER = 8
 
 
 def hash32(value):
@@ -196,14 +203,80 @@ def update(db,wallet,now,span):
         result,status=sc.provider_poll(wallet,now,os.environ.get("REBALANCIUM_RPC_URL") or None,
                         observer=lambda w,c,t:scan(w,c,meta["cursor"],span))
     except sc.ObservationFailure as exc:
-        save(db,"status",dict(state="halted",observed_at=now,error=str(exc)))
+        previous=meta["status"]
+        # Retain the last observed finalized head, not an invented new one.
+        retained={k:previous[k] for k in ("finalized","finalized_observed_at") if k in previous}
+        if "finalized" in retained:
+            retained.setdefault("finalized_observed_at",previous.get("observed_at"))
+        save(db,"status",dict(state="halted",observed_at=now,error=str(exc),
+                              failure_stage=exc.stage,failure_reason=exc.reason,**retained))
         return 1
     for row in result["rows"]:
         db.execute("INSERT INTO transactions VALUES (?,?,?,?)",
                    (row["hash"],row["block"],row["index"],json.dumps(row)))
     save(db,"cursor",result["cursor"])
     save(db,"status",dict(state="waiting_finality" if result["cursor"]["block"]>result["finalized"] else "ready" if result["cursor"]["block"]==result["finalized"] else "catching_up",
-                          observed_at=now,finalized=result["finalized"],provider=status["provider"]))
+                          observed_at=now,finalized=result["finalized"],finalized_observed_at=now,provider=status["provider"]))
+    return 0
+
+
+
+def catch_up(db,wallet,span=DEFAULT_SPAN,batches=DEFAULT_BATCHES,seconds=DEFAULT_SECONDS,
+             clock=time.time,monotonic=time.monotonic):
+    """Bound each invocation; commit each verified range before fetching another.
+
+    The time budget is checked between RPC batches, not inside an in-flight call.
+    A generic log RPC error may be a provider limit; reduce the next span but
+    do not retry immediately. Integrity errors never trigger range reduction.
+    """
+    if not 1<=span<=MAX_SPAN or not 1<=batches<=MAX_BATCHES or not 1<=seconds<=MAX_SECONDS:
+        raise ValueError("Invalid catch-up limits")
+    deadline=monotonic()+seconds
+    progress=0
+    completed=0
+    for _ in range(batches):
+        if completed and monotonic()>=deadline:
+            break
+        now=int(clock())
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            meta=meta_read(db,wallet)
+            before=meta["status"]
+            if now<before.get("retry_at",0):
+                return 1
+            old_span=before.get("next_span",span)
+            effective=min(span,max(1,int(old_span)))
+            successes=before.get("full_span_successes",0) if effective==old_span else 0
+            start=meta["cursor"]["block"]
+            code=update(db,wallet,now,effective)
+            after=meta_read(db,wallet)
+            status=after["status"]
+            advanced=after["cursor"]["block"]-start
+            progress+=advanced
+            completed+=1
+            next_span=effective
+            if code:
+                successes=0
+                reason=status.get("failure_reason")
+                if status.get("failure_stage")=="eth_getLogs" and reason in ("HTTP 413","RPC request failed"):
+                    next_span=max(1,effective//2)
+                    # Unknown RPC error may also be throttling. Defer retry.
+                    status["retry_at"]=now+BACKOFF_SECONDS
+                elif reason in ("HTTP 429","request timed out","HTTP 503"):
+                    status["retry_at"]=now+BACKOFF_SECONDS
+            elif advanced==effective and effective<span:
+                successes+=1
+                if successes>=GROW_AFTER:
+                    next_span=min(span,effective*2)
+                    successes=0
+            status.update(next_span=next_span,last_span=effective,span_ceiling=span,
+                          full_span_successes=successes,batches_this_run=completed,
+                          blocks_this_run=progress)
+            save(db,"status",status)
+        if code:
+            return code
+        if status["state"]!="catching_up" or advanced<=0:
+            break
     return 0
 
 
@@ -215,7 +288,13 @@ def projection(db,wallet,now):
         state="stale"
     rows=[json.loads(r[0]) for r in db.execute("SELECT data FROM transactions ORDER BY block DESC,tx_index DESC LIMIT 100")]
     count=db.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
-    return dict(state=state,status=status,first_block=meta["baseline"]["block"]+1,
+    baseline=meta["baseline"]["block"]
+    cursor=meta["cursor"]["block"]
+    head=status.get("finalized")
+    backlog=max(0,head-cursor) if head is not None else None
+    coverage=100*min(cursor-baseline,head-baseline)/(head-baseline) if head is not None and head>baseline else None
+    return dict(state=state,status=status,first_block=baseline+1,
+                backlog_blocks=backlog,coverage_pct=coverage,
                 scanned_through=meta["cursor"]["block"],count=count,transactions=rows,
                 scope="registered_erc20_logs_only")
 
@@ -246,7 +325,10 @@ def main(argv=None):
     sub=parser.add_subparsers(dest="action",required=True)
     for action in ("init","status","history"):
         sub.add_parser(action)
-    sub.add_parser("update").add_argument("--span",type=int,default=DEFAULT_SPAN)
+    p=sub.add_parser("update")
+    p.add_argument("--span",type=int,default=DEFAULT_SPAN,help="Maximum blocks per RPC batch")
+    p.add_argument("--batches",type=int,default=DEFAULT_BATCHES,help="Maximum batches per invocation")
+    p.add_argument("--seconds",type=int,default=DEFAULT_SECONDS,help="Soft time budget between batches")
     args=parser.parse_args(argv)
     folder=args.session
     path=folder/PATH
@@ -270,21 +352,28 @@ def main(argv=None):
             return 0
         if not path.is_file():
             raise ValueError("Initialize transaction journal first")
-        readonly=args.action!="update"
-        with closing(val.connect(path,readonly)) as db,db:
-            db.execute("BEGIN" if readonly else "BEGIN IMMEDIATE")
+        if args.action=="update":
+            # Separate from any external cron flock filename. Lock manual and
+            # scheduled invocations alike across the independently committed batches.
+            with (folder/".ledger-worker.lock").open("a") as lock:
+                try:
+                    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                except BlockingIOError:
+                    print(json.dumps(dict(state="worker_busy")))
+                    return 0
+                with closing(val.connect(path)) as db:
+                    code=catch_up(db,wallet,args.span,args.batches,args.seconds)
+                    print(json.dumps(projection(db,wallet,int(time.time())),indent=2))
+                    return code
+        with closing(val.connect(path,True)) as db,db:
+            db.execute("BEGIN")
             meta_read(db,wallet)
-            code=0
-            if args.action=="update":
-                if not 1<=args.span<=MAX_SPAN:
-                    raise ValueError("Invalid scan span")
-                code=update(db,wallet,now,args.span)
             if args.action=="history":
                 output=[json.loads(r[0]) for r in db.execute("SELECT data FROM transactions ORDER BY block,tx_index")]
             else:
                 output=projection(db,wallet,now)
             print(json.dumps(output,indent=2))
-            return code
+            return 0
     except (OSError,sqlite3.Error,ValueError,KeyError,TypeError):
         print("Transaction ledger unavailable: check private session, baseline and configuration",file=sys.stderr)
         return 1

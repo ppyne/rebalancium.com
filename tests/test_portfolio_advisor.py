@@ -1,3 +1,4 @@
+from contextlib import closing
 from decimal import Decimal
 import json
 from pathlib import Path
@@ -63,7 +64,7 @@ class AdvisorTests(unittest.TestCase):
         w,latest,g,s=self.inputs()
         with tempfile.TemporaryDirectory() as d:
             folder=Path(d)
-            with val.connect(folder/val.PATH) as db:
+            with closing(val.connect(folder/val.PATH)) as db, db:
                 val.initialize(db,w)
                 val.record(db,val.wallet_snapshot(w,NOW),latest["quotes"],w,NOW)
                 val.set_status(db,"ready",NOW)
@@ -72,12 +73,12 @@ class AdvisorTests(unittest.TestCase):
             w=wallet(101,usdc="250",eth="0.005")
             p=prices(w,eth="1500")
             p["cbETH"]=dict(price_usd="1800",timestamp=NOW+1)
-            with val.connect(folder/val.PATH) as db:
+            with closing(val.connect(folder/val.PATH)) as db, db:
                 val.record(db,val.wallet_snapshot(w,NOW+1),p,w,NOW+1)
                 val.set_status(db,"ready",NOW+1)
             with self.assertRaisesRegex(adv.Halt,"Unreconciled"):
                 adv.actual_reference(folder,w,NOW+1)
-            with val.connect(folder/val.PATH) as db:
+            with closing(val.connect(folder/val.PATH)) as db, db:
                 val.reconcile(db,101,"50","0",NOW+1)
             with self.assertRaisesRegex(adv.Halt,"External flows"):
                 adv.actual_reference(folder,w,NOW+1)

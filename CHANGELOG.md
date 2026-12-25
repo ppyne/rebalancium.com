@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.30.0 - 2026-12-25
+
+- Add bounded adaptive transaction journal catch-up with independent durable batch commits, local worker exclusion, range reduction and retry delays.
+- Keep existing journal databases and explicit scan span options compatible.
+- Expose finalized backlog, coverage, scan range and retry diagnostics in the dashboard.
+- Close SQLite connections explicitly in advisor and journal tests.
+
 ## 0.29.0 - 2026-12-24
 
 - Add a read-only shadow portfolio advisor using corroborated paper market signals and actual selected wallet value.

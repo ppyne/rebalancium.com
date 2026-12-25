@@ -304,6 +304,16 @@ function renderWallets(){
   movements.append(node("p","Net observed changes are not proven external flows; confirm actual deposits and withdrawals in the CLI.","muted small"));detail.append(movements);
   const journal=walletPanel("Finalized transaction journal",ledger.state);
   journal.append(node("p",ledger.count==null?"Transaction journal not initialized or unavailable.":ledger.count+" discovered transactions · scanned through block "+ledger.scanned_through+" · finalized head "+(ledger.status?.finalized??"—"),"muted small"));
+  if(ledger.backlog_blocks!=null){
+    const progress=node("dl",null,"metrics");
+    metric(progress,"Unscanned finalized blocks",String(ledger.backlog_blocks));
+    metric(progress,"Journal coverage",pct(ledger.coverage_pct));
+    metric(progress,"Last scan range",String(ledger.status?.last_span??"—"));
+    metric(progress,"Blocks processed in last run",String(ledger.status?.blocks_this_run??"—"));
+    journal.append(progress);
+    if(ledger.backlog_blocks>0)journal.append(node("p","Historical catch-up in progress. Entries are incomplete until scanning reaches the finalized head.","wallet-warning"));
+    if(ledger.status?.retry_at)journal.append(node("p","RPC retry deferred until "+walletDate(ledger.status.retry_at),"muted small"));
+  }
   if(ledger.status?.error)journal.append(node("p",ledger.status.error,"wallet-warning"));
   const controls=node("div",null,"segmented wallet-filters");
   [["all","All"],["exchange_candidate","Exchanges"],["inflow_candidate","In"],["outflow_candidate","Out"]].forEach(([key,name])=>{const button=node("button",name,key===walletFilter?"selected":"");button.type="button";button.setAttribute("aria-pressed",String(key===walletFilter));button.addEventListener("click",()=>{walletFilter=key;renderWallets();});controls.append(button);});journal.append(controls);

@@ -89,6 +89,7 @@ class ObservationFailure(ValueError):
         super().__init__(f"{provider}: {stage}: {reason}")
         self.provider = provider
         self.stage = stage
+        self.reason = reason
         self.attempts = attempts
 
 

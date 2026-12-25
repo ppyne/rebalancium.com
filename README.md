@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.29.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.30.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -2135,14 +2135,14 @@ python3 scripts/transaction_ledger.py --session reports/selfcustody-ledger statu
 ```
 
 The cursor starts after the first complete valuation block and catches up in
-bounded batches of 500 blocks (override using `update --span 100`, up to 2000).
+bounded batches (up to 2000 blocks in 0.30.0; see adaptive catch-up below).
 Only blocks at or below the RPC's finalized head are scanned. The baseline
 block itself is excluded because its balances already include its transactions.
 If finality is behind the baseline, the worker waits. Scan failures retain
 the prior cursor; verify RPC range limits and reduce the span if necessary.
 
 ```cron
-3-59/5 * * * * cd /path/to/rebalancium.com && python3 scripts/transaction_ledger.py --session reports/selfcustody-ledger update >> reports/selfcustody-ledger/transactions.log 2>&1
+* * * * * cd /path/to/rebalancium.com && python3 scripts/transaction_ledger.py --session reports/selfcustody-ledger update >> reports/selfcustody-ledger/transactions.log 2>&1
 ```
 
 The worker queries standard ERC-20 Transfer logs for the registered contract
@@ -2260,3 +2260,43 @@ Use `disable-mail` to stop these emails (re-enabling creates a new journal).
 No private keys, swap router access, transaction construction, signing,
 automatic yield deployment or execution is included. The frozen paper
 engine remains unchanged.
+
+
+### Adaptive transaction journal catch-up (0.30.0)
+
+The journal now processes up to four contiguous finalized batches of up to
+2000 blocks per invocation by default. Each completed batch and its cursor
+are committed independently; a later RPC failure cannot erase earlier
+progress. The worker stops when caught up, on an error, or when the soft
+40-second time budget is reached between batches. An in-flight RPC batch
+may take longer than the soft budget. The worker uses a nonblocking local
+file lock so manual or cron invocations cannot scan concurrently.
+
+Existing private databases and existing explicit `--span 2000` cron entries
+remain compatible; no initialization or migration is required. Run once
+per minute on Base so the journal can catch up faster than the chain grows.
+For example (replace any old transaction journal cron entry):
+
+```cron
+* * * * * cd /path/to/rebalancium.com && python3 scripts/transaction_ledger.py --session reports/selfcustody-ledger update >> reports/selfcustody-ledger/transactions.log 2>&1
+```
+
+The optional outer `flock` used in earlier examples is still compatible.
+`update --span 2000 --batches 4 --seconds 40` sets the default ceilings;
+reduce limits for constrained RPC providers. A rejected log request
+(generic JSON-RPC error or HTTP 413) halves the next range and defers the
+retry by 120 seconds. After eight successful full reduced ranges it
+increases toward the configured ceiling. HTTP 429, HTTP 503 and request
+timeouts defer retries without shrinking the range. Other errors, including
+chain or receipt integrity failures, stop the invocation without advancing
+the failed range. The worker does not infer a provider-specific error
+message or silently ignore missing logs.
+
+The status and dashboard show backlog and coverage relative to the last
+observed finalized head, current adaptive scan range, blocks advanced in
+the last invocation, and any retry delay. During a failure the last known
+finalized head is historical, not a fresh on-chain reference.
+The journal remains a partial registered-ERC-20 indexer, does not classify
+unsolicited deposits automatically, and cannot guarantee completeness of
+provider log responses. Flow-adjusted capital protection and dust
+reconciliation remain separate pending work.
