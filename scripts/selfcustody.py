@@ -2,6 +2,7 @@
 """Read-only EVM wallet observation and prospective profile preferences."""
 import argparse
 import fcntl
+from http.client import IncompleteRead, HTTPException
 import json
 import os
 from pathlib import Path
@@ -72,6 +73,15 @@ def asset_arguments(parser, defaults=False):
 
 MAX_AGE = 900
 METHODS = {"eth_chainId", "eth_getBlockByNumber", "eth_getBalance", "eth_call", "eth_gasPrice", "eth_estimateGas", "eth_getLogs", "eth_getTransactionReceipt", "eth_getTransactionByHash"}
+# Bound untrusted responses by RPC method. Complex receipts and log lists
+# can legitimately exceed the small scalar-response limit.
+RPC_DEFAULT_LIMIT = 64 * 1024
+RPC_LIMITS = {
+    "eth_getTransactionReceipt": 8 * 1024 * 1024,
+    "eth_getLogs": 8 * 1024 * 1024,
+    "eth_getTransactionByHash": 2 * 1024 * 1024,
+    "eth_getBlockByNumber": 2 * 1024 * 1024,
+}
 # Fail over only during chain-ID probing, before sending a wallet address.
 BASE_FALLBACK = "https://mainnet.base.org"
 SAFE_VALIDATION = {
@@ -79,7 +89,11 @@ SAFE_VALIDATION = {
     "Invalid block hash", "Block timestamp outside freshness limits",
     "Unexpected token decimals", "Block changed during observation",
     "RPC block moved backwards", "RPC request failed", "Invalid RPC response",
-    "HTTPS RPC required",
+    "HTTPS RPC required", "RPC response exceeds size limit",
+    "RPC response truncated", "Malformed RPC JSON", "Invalid RPC envelope",
+    "RPC receipt unavailable", "RPC transaction unavailable", "RPC block unavailable",
+    "Invalid transaction receipt", "Invalid transaction response", "Invalid block response",
+    "Invalid log response", "RPC transport failure",
 }
 RPC_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError)
 
@@ -153,14 +167,47 @@ def rpc(url, method, params):
         raise ValueError("RPC method not permitted")
     req = Request(url, data=json.dumps(dict(jsonrpc="2.0", id=1, method=method,
                                            params=params)).encode(),
-                  headers={"Content-Type": "application/json", "User-Agent": "Rebalancium/0.26.0", "Accept": "application/json"})
-    with urlopen(req, timeout=15) as response:
-        result = json.loads(response.read(65537))
-    if not isinstance(result, dict):
-        raise ValueError("Invalid RPC response")
-    if result.get("id") != 1 or "result" not in result or "error" in result:
+                  headers={"Content-Type": "application/json", "User-Agent": "Rebalancium/0.31.1", "Accept": "application/json"})
+    limit = RPC_LIMITS.get(method, RPC_DEFAULT_LIMIT)
+    try:
+        with urlopen(req, timeout=15) as response:
+            # Read one extra byte to detect rather than silently truncate.
+            body = response.read(limit + 1)
+    except IncompleteRead:
+        raise ValueError("RPC response truncated") from None
+    except HTTPException:
+        raise ValueError("RPC transport failure") from None
+    if len(body) > limit:
+        raise ValueError("RPC response exceeds size limit")
+    try:
+        result = json.loads(body)
+    except (ValueError, RecursionError):
+        raise ValueError("Malformed RPC JSON") from None
+    if (not isinstance(result, dict) or result.get("jsonrpc") != "2.0"
+            or type(result.get("id")) is not int or result["id"] != 1):
+        raise ValueError("Invalid RPC envelope")
+    if "result" not in result or "error" in result:
         raise ValueError("RPC request failed")
-    return result["result"]
+    value = result["result"]
+    objects = {
+        "eth_getTransactionReceipt": ("RPC receipt unavailable", "Invalid transaction receipt",
+            {"transactionHash","blockHash","blockNumber","status","transactionIndex","logs","from","to"}),
+        "eth_getTransactionByHash": ("RPC transaction unavailable", "Invalid transaction response",
+            {"hash","blockHash","blockNumber","value","from","to"}),
+        "eth_getBlockByNumber": ("RPC block unavailable", "Invalid block response",
+            {"number","hash","timestamp"}),
+    }
+    if method in objects:
+        unavailable, invalid, required = objects[method]
+        if value is None:
+            raise ValueError(unavailable)
+        if not isinstance(value, dict) or not required <= value.keys():
+            raise ValueError(invalid)
+        if method == "eth_getTransactionReceipt" and not isinstance(value["logs"], list):
+            raise ValueError(invalid)
+    elif method == "eth_getLogs" and not isinstance(value, list):
+        raise ValueError("Invalid log response")
+    return value
 
 
 def quantity(value):

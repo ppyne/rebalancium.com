@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.31.1 - 2026-12-25
+
+- Bound RPC response reads by method, allowing larger receipts and log queries.
+- Report sanitized transport, JSON, object availability and response size failures.
+- Back off on transient journal failures and shrink oversized log ranges without skipping transactions.
+- Preserve existing databases, cursor and cron compatibility.
+
 ## 0.31.0 - 2026-12-25
 
 - Unitize the selected portfolio to preserve drawdown and performance through explicitly accounted capital flows.

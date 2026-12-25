@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
+from http.client import IncompleteRead
 from scripts import selfcustody as wallet
 
 ADDRESS = "0x" + "1" * 40
@@ -127,6 +128,55 @@ class WalletTests(unittest.TestCase):
             with self.assertRaisesRegex(wallet.ObservationFailure, "eth_getBalance: network or I/O failure"):
                 wallet.provider_poll(dict(network="base", address=ADDRESS), NOW)
             self.assertTrue(all(c.args[0] == wallet.NETWORKS["base"][2] for c in rpc.call_args_list))
+
+    def rpc_response(self, value):
+        return io.BytesIO(json.dumps(dict(jsonrpc="2.0", id=1, result=value)).encode())
+
+    def test_large_receipt_is_not_truncated(self):
+        receipt=dict(transactionHash=HASH,blockHash=HASH,blockNumber="0x100",
+                     status="0x1",transactionIndex="0x0",logs=[{"data":"0x"+"ab"*40000}],
+                     **{"from":ADDRESS,"to":ADDRESS})
+        body=self.rpc_response(receipt)
+        self.assertGreater(len(body.getvalue()),wallet.RPC_DEFAULT_LIMIT)
+        with patch.object(wallet,"urlopen",return_value=body):
+            self.assertEqual(wallet.rpc("https://example.invalid","eth_getTransactionReceipt",[HASH]),receipt)
+
+    def test_bounded_response_and_sanitized_errors(self):
+        with patch.object(wallet,"urlopen",return_value=io.BytesIO(b"x"*(wallet.RPC_DEFAULT_LIMIT+1))):
+            with self.assertRaisesRegex(ValueError,"RPC response exceeds size limit"):
+                wallet.rpc("https://example.invalid","eth_chainId",[])
+        with patch.dict(wallet.RPC_LIMITS,{"eth_getLogs":16}):
+            with patch.object(wallet,"urlopen",return_value=io.BytesIO(b"x"*17)):
+                with self.assertRaisesRegex(ValueError,"RPC response exceeds size limit"):
+                    wallet.rpc("https://example.invalid","eth_getLogs",[{}])
+        with patch.object(wallet,"urlopen",return_value=io.BytesIO(b'{"private":"secret"')):
+            with self.assertRaisesRegex(ValueError,"Malformed RPC JSON") as ctx:
+                wallet.rpc("https://example.invalid","eth_getTransactionReceipt",[HASH])
+            self.assertNotIn("secret",wallet.safe_error(ctx.exception))
+
+    def test_unavailable_and_invalid_rpc_objects(self):
+        for method,value,reason in (
+            ("eth_getTransactionReceipt",None,"RPC receipt unavailable"),
+            ("eth_getTransactionReceipt",{},"Invalid transaction receipt"),
+            ("eth_getTransactionByHash",None,"RPC transaction unavailable"),
+            ("eth_getBlockByNumber",None,"RPC block unavailable"),
+            ("eth_getLogs",{},"Invalid log response"),
+        ):
+            with self.subTest(method=method,value=value), patch.object(wallet,"urlopen",return_value=self.rpc_response(value)):
+                with self.assertRaisesRegex(ValueError,reason) as ctx:
+                    wallet.rpc("https://example.invalid",method,[])
+                self.assertEqual(wallet.safe_error(ctx.exception),reason)
+
+    def test_truncated_transport_and_wrong_envelope(self):
+        class Truncated(io.BytesIO):
+            def read(self,*args):
+                raise IncompleteRead(b"private contents",100)
+        with patch.object(wallet,"urlopen",return_value=Truncated()):
+            with self.assertRaisesRegex(ValueError,"RPC response truncated"):
+                wallet.rpc("https://example.invalid","eth_getTransactionReceipt",[HASH])
+        with patch.object(wallet,"urlopen",return_value=io.BytesIO(b'{"jsonrpc":"2.0","id":true,"result":"0x1"}')):
+            with self.assertRaisesRegex(ValueError,"Invalid RPC envelope"):
+                wallet.rpc("https://example.invalid","eth_chainId",[])
 
     def test_no_write_rpc(self):
         with self.assertRaises(ValueError):

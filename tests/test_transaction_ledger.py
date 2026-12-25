@@ -158,6 +158,44 @@ class LedgerTests(unittest.TestCase):
                 self.assertEqual(view["status"]["next_span"],2000)
                 self.assertEqual("retry_at" in view["status"],retry)
 
+    def test_receipt_unavailable_preserves_cursor_and_retries(self):
+        with tempfile.TemporaryDirectory() as tmp, closing(val.connect(Path(tmp)/ledger.PATH)) as db:
+            with db:
+                ledger.initialize(db,WALLET,dict(block=100,block_hash=h(100)))
+            rpc=RPC([log("USDC",1,0)])
+            def provider(w,now,override,observer):
+                def call(method,params):
+                    if method=="eth_getTransactionReceipt" and now==NOW:
+                        raise sc.ObservationFailure("mock",method,"RPC receipt unavailable",[])
+                    return rpc(method,params)
+                return observer(w,call,now),dict(provider="mock")
+            with patch.object(sc,"provider_poll",side_effect=provider) as poll:
+                self.assertEqual(ledger.catch_up(db,WALLET,span=5,clock=lambda:NOW),1)
+                view=ledger.projection(db,WALLET,NOW)
+                self.assertEqual(view["scanned_through"],100)
+                self.assertEqual(view["count"],0)
+                self.assertEqual(view["status"]["retry_at"],NOW+ledger.BACKOFF_SECONDS)
+                self.assertEqual(ledger.catch_up(db,WALLET,span=5,clock=lambda:NOW+60),1)
+                self.assertEqual(poll.call_count,1)
+                self.assertEqual(ledger.catch_up(db,WALLET,span=5,clock=lambda:NOW+120),0)
+                self.assertEqual(ledger.catch_up(db,WALLET,span=5,clock=lambda:NOW+121),0)
+            view=ledger.projection(db,WALLET,NOW+121)
+            self.assertEqual(view["scanned_through"],105)
+            self.assertEqual(view["count"],1)
+            self.assertEqual(view["state"],"ready")
+
+    def test_oversized_logs_reduce_range(self):
+        with tempfile.TemporaryDirectory() as tmp, closing(val.connect(Path(tmp)/ledger.PATH)) as db:
+            with db:
+                ledger.initialize(db,WALLET,dict(block=100,block_hash=h(100)))
+            with patch.object(sc,"provider_poll",side_effect=sc.ObservationFailure(
+                    "mock","eth_getLogs","RPC response exceeds size limit",[])):
+                self.assertEqual(ledger.catch_up(db,WALLET,clock=lambda:NOW),1)
+            view=ledger.projection(db,WALLET,NOW)
+            self.assertEqual(view["scanned_through"],100)
+            self.assertEqual(view["status"]["next_span"],1000)
+            self.assertEqual(view["status"]["retry_at"],NOW+ledger.BACKOFF_SECONDS)
+
     def test_soft_time_budget(self):
         with tempfile.TemporaryDirectory() as tmp, closing(val.connect(Path(tmp)/ledger.PATH)) as db:
             with db:

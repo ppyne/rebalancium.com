@@ -258,11 +258,14 @@ def catch_up(db,wallet,span=DEFAULT_SPAN,batches=DEFAULT_BATCHES,seconds=DEFAULT
             if code:
                 successes=0
                 reason=status.get("failure_reason")
-                if status.get("failure_stage")=="eth_getLogs" and reason in ("HTTP 413","RPC request failed"):
+                if status.get("failure_stage")=="eth_getLogs" and reason in ("HTTP 413","RPC request failed","RPC response exceeds size limit"):
                     next_span=max(1,effective//2)
                     # Unknown RPC error may also be throttling. Defer retry.
                     status["retry_at"]=now+BACKOFF_SECONDS
-                elif reason in ("HTTP 429","request timed out","HTTP 503"):
+                elif reason in ("HTTP 408","HTTP 429","HTTP 500","HTTP 502","HTTP 503","HTTP 504",
+                                "request timed out","network connection failed","network or I/O failure",
+                                "RPC receipt unavailable","RPC transaction unavailable","RPC block unavailable",
+                                "RPC response truncated","Malformed RPC JSON","RPC transport failure"):
                     status["retry_at"]=now+BACKOFF_SECONDS
             elif advanced==effective and effective<span:
                 successes+=1

@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.31.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.31.1 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -2375,3 +2375,25 @@ evaluation, and an indicative allocation change. It also exposes the adjusted
 peak, selected return and drawdown, confirmed microcredits and temporary
 provisional amount. A corrected reconciliation invalidates prior indicative
 proposals. No executable quotes, execution, or signing have been added.
+
+
+### RPC response limits and journal recovery (0.31.1)
+
+RPC responses use method-specific bounded reads: 64 KiB for scalar calls,
+2 MiB for block and transaction objects, and 8 MiB for receipts and log
+queries. Oversized responses are rejected explicitly rather than parsed as
+truncated JSON. Errors distinguish malformed JSON, invalid envelopes,
+unavailable objects and invalid object shapes without exposing provider
+response bodies or credentials.
+
+The journal retains the last committed range and retries transient failures
+on a later invocation after a 120-second backoff. An oversized log query
+also reduces the next scan range; an oversized receipt cannot be split and
+halts the batch with an explicit diagnostic. A failed batch never skips a
+transaction or advances the cursor. The displayed finalized head on a failed
+poll is the last successfully observed head, not a current measurement.
+Provider fallback rules are unchanged; a custom HTTPS RPC can be configured
+explicitly via REBALANCIUM_RPC_URL if necessary.
+
+Existing sessions, journal databases and cron commands need no migration or
+reinitialization. Upgrade the code and let the next scheduled scan resume.
