@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.30.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.31.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -2173,7 +2173,7 @@ any authorized client of the local observatory; hashes can indirectly reveal
 public addresses. Do not expose the dashboard to the public internet.
 No signing, orders, live strategy or new emails are enabled.
 
-### Shadow portfolio advisor (0.29.0)
+### Shadow portfolio advisor (0.29.0; capital accounting updated in 0.31.0)
 
 The self-custody workspace can now display an **experimental indicative**
 allocation for an individual wallet. It never uses the simulated account's
@@ -2211,13 +2211,12 @@ against loss. This Python shadow calculation is not the frozen C++ paper
 execution engine or a validated live trading strategy. Wrapped token marks
 may diverge from the underlying price; the market signal uses underlyings.
 
-The observed peak uses sampled wallet values, not intraday highs. All
-post-baseline movement candidates must be manually reconciled. Confirmed
-external deposits or withdrawals, incomplete selected valuation history,
-unselected holdings or a changed selected universe suspend the advisor until
-a future flow-adjusted reference/migration is implemented. Do not mark an
-external flow as internal to bypass this safeguard. Native ETH is never
-allocated to a trade.
+The observed peak uses sampled wallet values, not intraday highs. Since
+0.31.0 the advisor uses the flow-adjusted, unitized reference described
+below. Incomplete history, unselected holdings, changed selected universe
+or unresolved significant/ambiguous flows suspend the advisor.
+Do not mark an external flow as internal to bypass this safeguard.
+Native ETH is never allocated to a trade.
 
 Default planning guards: five percentage point allocation band, minimum
 $5 per leg, assumed 30 bps non-gas swap friction, maximum 100 bps estimated
@@ -2299,4 +2298,80 @@ finalized head is historical, not a fresh on-chain reference.
 The journal remains a partial registered-ERC-20 indexer, does not classify
 unsolicited deposits automatically, and cannot guarantee completeness of
 provider log responses. Flow-adjusted capital protection and dust
-reconciliation remain separate pending work.
+reconciliation are covered in 0.31.0 below.
+
+
+### Flow-adjusted capital and bounded microcredits (0.31.0)
+
+Existing valuation, journal and advisor state are retained. The next normal
+valuation update automatically tries to reconcile narrowly defined
+microcredits; no new cron entry or initialization is needed. A side table
+of selected-sleeve flow details is added lazily without modifying existing
+reconciliation rows. The previous shadow profile reference based on the
+unadjusted historical dollar peak is superseded.
+
+The advisor now unitizes its selected asset sleeve (chosen Bitcoin/Ethereum
+tokens and USDC, excluding native gas ETH). Start with unit price 1 and
+units equal to the first complete selected NAV. At a later observation,
+pre-flow value is selected NAV minus deposits into the sleeve plus
+withdrawals from the sleeve. Divide by the previous unit count to obtain
+unit price; issue or redeem units at that price. The sampled maximum unit
+price multiplied by the current unit count is the dollar protection peak.
+Withdrawal alone therefore does not cause a drawdown, and deposit alone
+does not erase an existing drawdown. Selected return and drawdown use
+unit prices. This assumes flows occur at observation time and uses
+sampled marks, not exact trade-time valuations; it is an estimated
+time-weighted return. Zero capital, incompatible assets, incomplete
+history and unresolved significant/ambiguous flows remain blocked.
+The full inventory's estimated dollar gain still uses confirmed external
+deposits and withdrawals, not the unitized sleeve return.
+
+For previously reconciled movements involving only selected assets, the
+existing external flow amounts are reused. If both selected and other
+assets changed, the operator must explicitly classify the sleeve flow
+without silently assuming that every native ETH change was a fee.
+For example, after checking the actual transaction, append a correction
+for a previously reconciled USD 50 withdrawal of selected USDC accompanied
+by a gas fee:
+
+```sh
+python3 scripts/wallet_valuation.py --session reports/selfcustody-ledger reconcile     --block 123 --deposit-usd 0 --withdrawal-usd 50     --selected-deposit-usd 0 --selected-withdrawal-usd 50 --replace
+```
+
+These amounts are verified by the operator, not inferred from gas balance
+changes. Both selected arguments are required together when provided.
+A transfer between the selected sleeve and the gas reserve can be a
+selected-sleeve flow without being an external wallet flow.
+
+The valuation worker automatically confirms a small USDC-only positive
+balance change when the finalized journal covers the entire observation
+interval and its discovered non-wallet-originated positive USDC transfer
+legs exactly reconcile the observed quantity, with no other recorded
+asset deltas or outbound/self transfer. It uses the observation's USDC
+mark, not an assumed dollar peg. Hard defaults are at most USD 0.01 per
+observation and USD 0.05 cumulative per UTC observation day. At most 200
+candidates are confirmed per valuation update. Automatic classifications
+are append-only, identify their source and retain transaction hash evidence.
+The credit is a contribution for accounting purposes, not a proven yield
+or proof of sender identity. This is based on registered logs and sampled
+balances, not a complete native transaction trace or historical
+confirmation of the unfinalized balance snapshot.
+
+Recent USDC-only credits meeting the same monetary bounds can be provisionally
+accounted for in the unitized reference before finalization when the healthy
+journal is behind their observation block. This requires an available,
+current journal cursor and a maximum one-hour observation age. Combined
+provisional and confirmed automatic credits share the UTC-day cap.
+Provisional credits are never recorded as confirmed, never counted as
+confirmed wallet P&L, and remain excluded from new risk sizing and
+purchase funding. A covered observation with no matching journal evidence,
+an older unconfirmed observation, a mixed native/other-token movement,
+an outflow or a cap breach requires manual review. Unrelated or unsolicited
+assets are not automatically traded or disposed of. Do not mark an
+external flow as internal to bypass a safeguard.
+
+The dashboard distinguishes no proposed action, a blocked or expired
+evaluation, and an indicative allocation change. It also exposes the adjusted
+peak, selected return and drawdown, confirmed microcredits and temporary
+provisional amount. A corrected reconciliation invalidates prior indicative
+proposals. No executable quotes, execution, or signing have been added.

@@ -105,3 +105,5 @@ footer { color: var(--muted); font-size: 11px; padding: 10px 0; }
 .wallet-filters { width:max-content; max-width:100%; margin-top:12px; margin-bottom:8px; }
 .tx-hash { font-family:ui-monospace,monospace; color:var(--accent); overflow-wrap:anywhere; }
 @media(max-width:700px) { .wallet-detail-heading { flex-wrap:wrap; } #wallet-value-chart { height:200px; } }
+
+.advisor-action { font-size: 19px; font-weight: 650; margin: 0 0 8px; }

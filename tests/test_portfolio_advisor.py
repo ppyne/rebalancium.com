@@ -51,6 +51,15 @@ class AdvisorTests(unittest.TestCase):
         self.assertEqual(self.calculate(gate=False)["state"],"waiting")
         self.assertEqual(self.calculate(capital="10")["state"],"waiting")
 
+    def test_provisional_credit_cannot_increase_risk_target(self):
+        w,latest,g,s=self.inputs()
+        latest["capital_reference"]=dict(provisional_usd="0.05",revision=1)
+        r=adv.plan(latest,Decimal(200),Decimal(200),"cbBTC","cbETH","balanced",s,g,adv.DEFAULTS,NOW)
+        self.assertEqual(r["state"],"proposal")
+        self.assertLess(r["targets_bps"]["cbBTC"],4000)
+        self.assertEqual(r["provisional_usd"],"0.05")
+        self.assertEqual(r["reference_revision"],1)
+
     def test_cost_and_gas_guards(self):
         w,latest,g,s=self.inputs()
         g["snapshot"]["per_tx_eth"]="0.01"
@@ -80,8 +89,8 @@ class AdvisorTests(unittest.TestCase):
                 adv.actual_reference(folder,w,NOW+1)
             with closing(val.connect(folder/val.PATH)) as db, db:
                 val.reconcile(db,101,"50","0",NOW+1)
-            with self.assertRaisesRegex(adv.Halt,"External flows"):
-                adv.actual_reference(folder,w,NOW+1)
+            _,nav,peak,btc,eth=adv.actual_reference(folder,w,NOW+1)
+            self.assertEqual((nav,peak),(Decimal(250),Decimal(250)))
 
     def test_market_requires_exact_corroboration(self):
         from scripts import dashboard

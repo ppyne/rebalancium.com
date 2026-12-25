@@ -30,7 +30,7 @@ else:
     import proposal_alerts as alerts
 
 FILE = "advisor.json"
-POLICY = "shadow-profile-v1"
+POLICY = "shadow-profile-unitized-v2"
 DEFAULTS = dict(min_leg_cents=500, band_bps=500, swap_cost_bps=30, max_cost_bps=100)
 PROFILES = dict(conservative=(.95,3),defensive=(.90,3),growth=(.80,5))
 MAX_AGE = 900
@@ -128,30 +128,19 @@ def market_signal(folder, market, now):
 def actual_reference(folder,wallet,now):
     with closing(val.connect(folder/val.PATH,True)) as db:
         db.execute("BEGIN")
-        view=val.projection(db,wallet,now)
+        view=val.projection(db,wallet,now,folder)
         check(view["state"]=="ready" and not view["stale"],"Wallet valuation unavailable")
-        check(view["pending_movements"]==0,"Unreconciled wallet movements")
-        check(val.decimal(view["confirmed_deposits_usd"])==0 and
-              val.decimal(view["confirmed_withdrawals_usd"])==0,
-              "External flows require a flow-adjusted protection reference")
-        latest=view["latest"]
+        reference=view["capital_reference"]
+        check(reference["state"]=="ready",reference.get("reason") or "Capital reference unavailable")
+        latest=dict(view["latest"],capital_reference=reference)
         btc,eth=sc.asset_preferences(wallet)
         check(eth!="ETH","Native ETH must be reserved exclusively for gas")
         selected={btc,eth,"USDC"}
         check(set(latest["selected_assets"])==selected,"Selected assets changed; await valuation")
         check(all(val.decimal(amount)==0 for k,amount in latest["balances"].items()
                   if k not in selected|{"ETH"}),"Unselected token holdings require review")
-        # Never silently ignore a missing selected NAV or change of universe
-        # after the first complete baseline.
-        baseline=db.execute("SELECT block FROM observations WHERE total_usd IS NOT NULL ORDER BY block LIMIT 1").fetchone()
-        check(baseline is not None,"No complete protection reference")
-        peak=Decimal(0)
-        for row in db.execute("SELECT data FROM observations WHERE block>=? ORDER BY block",(baseline[0],)):
-            point=json.loads(row[0])
-            check(set(point["selected_assets"])==selected and point["selected_usd"] is not None,
-                  "Incomplete or changed selected asset history")
-            peak=max(peak,val.decimal(point["selected_usd"]))
-        nav=val.decimal(latest["selected_usd"])
+        nav=val.decimal(reference["nav_usd"])
+        peak=val.decimal(reference["peak_usd"])
         check(nav>0 and peak>=nav,"Invalid selected capital")
         # Require marks for all candidate assets even if held quantity is zero.
         check(all(k in latest["quotes"] and -120<=now-latest["quotes"][k]["timestamp"]<=val.MAX_PRICE_AGE
@@ -165,7 +154,13 @@ def plan(latest,nav,peak,btc,eth,profile,signal,gas_view,config,now):
     g=gas_view["snapshot"]
     check(val.decimal(g["balance_eth"])==val.decimal(latest["balances"]["ETH"]),
           "Gas and valuation balances do not reconcile")
+    reference=latest.get("capital_reference",{})
+    provisional=val.decimal(reference.get("provisional_usd","0"))
+    check(provisional<nav,"Provisional credits exceed selected capital")
     budget=protected_budget(profile,signal["base_budget"],nav,peak)
+    # Retain provisional credits in cash, including in the cash available
+    # to fund proposed purchases. They are not confirmed earnings.
+    budget*=float((nav-provisional)/nav)
     # Round risky targets down, assign remainder to USDC.
     weight=math.floor(budget*5000+1e-9)
     targets={btc:weight,eth:weight,"USDC":10000-2*weight}
@@ -173,7 +168,8 @@ def plan(latest,nav,peak,btc,eth,profile,signal,gas_view,config,now):
     info=dict(policy=POLICY,profile=profile,signal=signal,nav_usd=str(nav),peak_usd=str(peak),
               drawdown_pct=float((1-nav/peak)*100),targets_bps=targets,
               actual_pct={a:float(current[a]/nav*100) for a in targets},legs_cents={},
-              estimated_cost_usd=None,expires_at=min(now+600,signal["valid_until"]))
+              estimated_cost_usd=None,expires_at=min(now+600,signal["valid_until"]),
+              reference_revision=reference.get("revision"),provisional_usd=str(provisional))
     check(info["expires_at"]>now,"Scheduled signal expired")
     legs={}
     # Dollar marks are indicative; min trade and fee cap are extra live guards.
@@ -206,7 +202,7 @@ def plan(latest,nav,peak,btc,eth,profile,signal,gas_view,config,now):
         if cents>0: buys+=amount
         else: sells+=amount
     check(val.decimal(g["balance_eth"])>=per_leg*len(legs),"Insufficient native gas for planned legs")
-    if buys and buys+total_cost>current["USDC"]+sells:
+    if buys and buys+total_cost>current["USDC"]-provisional+sells:
         return dict(info,state="blocked",reason="Indicative buys exceed available USDC after estimated friction")
     return dict(info,state="proposal",reason="Indicative allocation change; verify actual executable quotes",
                 legs_cents=legs,estimated_cost_usd=str(total_cost))
@@ -278,7 +274,7 @@ def public(saved,wallet,now):
     if saved.get("evaluated_at") is not None and (
         not 0<=now-saved["evaluated_at"]<=MAX_AGE or result.get("profile")!=wallet["profile"]
         or result.get("expires_at",now+1)<=now or
-        (result["state"]=="proposal" and (saved.get("balance_fingerprint")!=fingerprint(wallet)
+        (result["state"]=="proposal" and (result.get("policy")!=POLICY or saved.get("balance_fingerprint")!=fingerprint(wallet)
          or wallet["status"]["state"]!="ready" or not wallet.get("snapshot")
          or not -120<=now-wallet["snapshot"]["timestamp"]<=sc.MAX_AGE))):
         result=dict(result,state="stale",reason="Advisor evaluation expired or profile changed",legs_cents={})
@@ -297,9 +293,9 @@ def dashboard_advisor(folder,now,valuation=None,gas_view=None):
         check(saved["identity"]==val.digest_identity(wallet),"Wallet identity changed")
         result=public(saved,wallet,now)
         if result["state"]=="proposal" and (not valuation or valuation.get("state")!="ready"
-                or valuation.get("stale") or valuation.get("pending_movements")
-                or val.decimal(valuation.get("confirmed_deposits_usd","0"))!=0
-                or val.decimal(valuation.get("confirmed_withdrawals_usd","0"))!=0
+                or valuation.get("stale") or valuation.get("capital_reference",{}).get("state")!="ready"
+                or valuation["capital_reference"].get("revision")!=result.get("reference_revision")
+                or val.decimal(valuation["capital_reference"].get("provisional_usd","0"))!=val.decimal(result.get("provisional_usd","0"))
                 or not gas_view or gas_view.get("stale") or gas_view.get("state")!="sufficient"):
             result.update(state="stale",reason="Current wallet valuation or gas state changed",legs_cents={})
         return result

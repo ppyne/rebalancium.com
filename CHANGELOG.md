@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.31.0 - 2026-12-25
+
+- Unitize the selected portfolio to preserve drawdown and performance through explicitly accounted capital flows.
+- Add append-only selected-sleeve flow classification and bounded finalized USDC microcredit reconciliation.
+- Permit bounded, recent provisional pure USDC inflows while awaiting finality, without funding new risk.
+- Display flow-adjusted metrics and a clear advisor action state; retain read-only shadow execution.
+
 ## 0.30.0 - 2026-12-25
 
 - Add bounded adaptive transaction journal catch-up with independent durable batch commits, local worker exclusion, range reduction and retry delays.

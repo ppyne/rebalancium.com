@@ -20,6 +20,9 @@ else:
 MAX_PRICE_AGE = 3600
 SOURCE = "DefiLlama"
 PATH = "valuation.sqlite3"
+MICRO_MAX = Decimal("0.01")
+MICRO_DAILY = Decimal("0.05")
+PROVISIONAL_MAX_AGE = 3600
 
 
 def decimal(value, signed=False):
@@ -207,30 +210,238 @@ def update(db, wallet, now, fetch=fetch_quotes):
 
 
 MOVEMENTS_SQL = """
-    SELECT o.block,o.timestamp,o.movement,r.deposit,r.withdrawal
+    SELECT o.block,o.timestamp,o.movement,r.deposit,r.withdrawal,r.id AS revision
     FROM observations o LEFT JOIN reconciliations r
     ON r.id=(SELECT MAX(id) FROM reconciliations WHERE block=o.block)
     WHERE o.movement IS NOT NULL
 """
 
 
-def movement_row(row):
+def movement_row(row,details=None):
+    info=(details or {}).get(row["revision"],{})
     return dict(block=row["block"],timestamp=row["timestamp"],**json.loads(row["movement"]),
                 deposit_usd=row["deposit"],withdrawal_usd=row["withdrawal"],
-                reconciled=row["deposit"] is not None)
+                reconciled=row["deposit"] is not None,
+                source=info.get("source","manual" if row["deposit"] is not None else None),
+                selected_deposit_usd=info.get("selected_deposit"),
+                selected_withdrawal_usd=info.get("selected_withdrawal"),
+                evidence=json.loads(info.get("evidence","[]")))
 
 
-def reconcile(db, block, deposit, withdrawal, now, replace=False):
+def movement_details(db):
+    if not details_table(db):
+        return {}
+    return {r["reconciliation_id"]:dict(r) for r in db.execute("SELECT * FROM flow_details")}
+
+
+def details_table(db):
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='flow_details'").fetchone() is not None
+
+
+def ensure_details(db):
+    # Additive, lazy migration; original reconciliation rows are never modified.
+    db.execute("""CREATE TABLE IF NOT EXISTS flow_details (
+        reconciliation_id INTEGER PRIMARY KEY, selected_deposit TEXT,
+        selected_withdrawal TEXT, source TEXT NOT NULL, evidence TEXT NOT NULL)""")
+
+
+def reconcile(db, block, deposit, withdrawal, now, replace=False,
+              selected_deposit=None, selected_withdrawal=None, source="manual", evidence=()):
+    if (selected_deposit is None)!=(selected_withdrawal is None):
+        raise ValueError("Both selected flow amounts are required")
+    if selected_deposit is not None:
+        selected_deposit,selected_withdrawal=map(lambda x:fmt(decimal(x)),(selected_deposit,selected_withdrawal))
     row = db.execute(MOVEMENTS_SQL+" AND o.block=?",(block,)).fetchone()
     if not row:
         raise ValueError("No detected movement at this block")
     if row["deposit"] is not None and not replace:
         raise ValueError("Already reconciled; use --replace to append a correction")
-    db.execute("INSERT INTO reconciliations(block,recorded,deposit,withdrawal) VALUES (?,?,?,?)",
+    ensure_details(db)
+    cur=db.execute("INSERT INTO reconciliations(block,recorded,deposit,withdrawal) VALUES (?,?,?,?)",
                (block, now, fmt(decimal(deposit)), fmt(decimal(withdrawal))))
+    db.execute("INSERT INTO flow_details VALUES (?,?,?,?,?)",
+               (cur.lastrowid,selected_deposit,selected_withdrawal,source,json.dumps(list(evidence))))
 
 
-def projection(db,wallet,now):
+def flow_rows(db,start):
+    join="LEFT JOIN flow_details f ON f.reconciliation_id=r.id" if details_table(db) else ""
+    fields="f.selected_deposit,f.selected_withdrawal,f.source,f.evidence" if join else (
+        "NULL AS selected_deposit,NULL AS selected_withdrawal,NULL AS source,NULL AS evidence")
+    return db.execute(f"""SELECT o.block,o.timestamp,o.data,o.movement,r.id AS revision,
+        r.deposit,r.withdrawal,{fields}
+        FROM observations o LEFT JOIN reconciliations r
+        ON r.id=(SELECT MAX(id) FROM reconciliations WHERE block=o.block)
+        {join} WHERE o.block>=? ORDER BY o.block""",(start,))
+
+
+def micro_value(row,point):
+    if not row["movement"] or not point.get("quotes",{}).get("USDC"):
+        return None
+    changes=json.loads(row["movement"])["changes"]
+    if set(changes)!={"USDC"}:
+        return None
+    q=point["quotes"]["USDC"]
+    if not -120<=row["timestamp"]-q["timestamp"]<=MAX_PRICE_AGE:
+        return None
+    amount=decimal(changes["USDC"],signed=True)*decimal(q["price_usd"])
+    return amount if 0<amount<=MICRO_MAX else None
+
+
+def ledger_context(folder,wallet,now):
+    if folder is None:
+        return None
+    if __package__:
+        from . import transaction_ledger as journal
+    else:
+        import transaction_ledger as journal
+    try:
+        with closing(connect(folder/journal.PATH,True)) as db:
+            meta=journal.meta_read(db,wallet)
+            status=meta["status"]
+            if status["state"] not in ("ready","catching_up") or not 0<=now-status["observed_at"]<=sc.MAX_AGE:
+                return None
+            if meta["cursor"]["block"]>status["finalized"]:
+                return None
+            return dict(first=meta["baseline"]["block"]+1, cursor=meta["cursor"]["block"])
+    except (OSError,sqlite3.Error,ValueError,TypeError,KeyError):
+        return None
+
+
+def reconcile_micro(db,folder,wallet,now):
+    """Confirm only small USDC-only inflows supported by finalized journal evidence."""
+    context=ledger_context(folder,wallet,now)
+    baseline=db.execute("SELECT MIN(block) FROM observations WHERE total_usd IS NOT NULL").fetchone()[0]
+    if not context or baseline is None:
+        return 0
+    if __package__:
+        from . import transaction_ledger as journal
+    else:
+        import transaction_ledger as journal
+    count=0
+    daily={}
+    rows=list(flow_rows(db,baseline+1))
+    # Count prior automatic credits before processing new candidates, including
+    # later rows, so out-of-order reconciliation cannot bypass the cap.
+    for row in rows:
+        if row["source"]=="finalized_microcredit":
+            day=row["timestamp"]//86400
+            daily[day]=daily.get(day,Decimal(0))+decimal(row["deposit"])
+    with closing(connect(folder/journal.PATH,True)) as jdb:
+        jdb.execute("BEGIN")
+        meta=journal.meta_read(jdb,wallet)
+        cursor=min(meta["cursor"]["block"],context["cursor"])
+        for row in rows:
+            if row["deposit"] is not None or not row["movement"] or row["block"]>cursor:
+                continue
+            point=json.loads(row["data"])
+            value=micro_value(row,point)
+            day=row["timestamp"]//86400
+            if value is None or daily.get(day,Decimal(0))+value>MICRO_DAILY:
+                continue
+            movement=json.loads(row["movement"])
+            if movement["previous_block"]+1<context["first"]:
+                continue
+            txs=[json.loads(r[0]) for r in jdb.execute(
+                "SELECT data FROM transactions WHERE block>? AND block<=? ORDER BY block,tx_index",
+                (movement["previous_block"],row["block"]))]
+            if not txs or any(t["wallet_originated"] is not False or set(t["deltas"])!={"USDC"}
+                or decimal(t["deltas"]["USDC"],signed=True)<=0 or not t["transfers"]
+                or any(leg["asset"]!="USDC" or leg["direction"]!="in" for leg in t["transfers"]) for t in txs):
+                continue
+            quantity=sum((decimal(t["deltas"]["USDC"]) for t in txs),Decimal(0))
+            if quantity!=decimal(movement["changes"]["USDC"]):
+                continue
+            reconcile(db,row["block"],fmt(value),"0",now,selected_deposit=fmt(value),
+                      selected_withdrawal="0",source="finalized_microcredit",evidence=[t["hash"] for t in txs])
+            count+=1
+            daily[day]=daily.get(day,Decimal(0))+value
+            if count>=200:
+                break
+    return count
+
+
+def capital_reference(db,wallet,now,folder=None):
+    """Unitize selected capital, with end-of-observation flow timing.
+
+    Keep the sampled high-water mark per unit, rescaling it to the current
+    number of units. Both external and internal selected-sleeve flows may
+    need explicitly recorded amounts. No historical observations are edited.
+    """
+    baseline=db.execute("SELECT MIN(block) FROM observations WHERE total_usd IS NOT NULL").fetchone()[0]
+    result=dict(state="blocked",reason="No complete protection reference",revision=None)
+    if baseline is None:
+        return result
+    btc,eth=sc.asset_preferences(wallet)
+    selected={btc,eth,"USDC"}
+    if eth=="ETH":
+        return dict(result,reason="Native ETH must be reserved exclusively for gas")
+    rows=list(flow_rows(db,baseline))
+    context=ledger_context(folder,wallet,now)
+    daily={}
+    for row in rows:
+        if row["source"]=="finalized_microcredit":
+            day=row["timestamp"]//86400
+            daily[day]=daily.get(day,Decimal(0))+decimal(row["deposit"])
+    provisional=Decimal(0)
+    count=0
+    revision=max((r["revision"] or 0 for r in rows),default=0)
+    result["revision"]=revision
+    with localcontext() as ctx:
+        ctx.prec=60
+        units=None
+        peak=Decimal(0)
+        for row in rows:
+            point=json.loads(row["data"])
+            if set(point["selected_assets"])!=selected or point["selected_usd"] is None:
+                return dict(result,reason="Incomplete or changed selected asset history")
+            nav=decimal(point["selected_usd"])
+            if units is None:
+                if nav<=0:
+                    return dict(result,reason="Zero initial selected capital; review required")
+                units=nav
+                peak=Decimal(1)
+                price=Decimal(1)
+                continue
+            deposit=withdrawal=Decimal(0)
+            if row["movement"]:
+                changes=set(json.loads(row["movement"])["changes"])
+                if row["deposit"] is None:
+                    # Recent, strictly bounded pure-credit observations may be
+                    # provisionally excluded from new risk while awaiting finality.
+                    value=micro_value(row,point)
+                    day=row["timestamp"]//86400
+                    if (value is None or not context or row["block"]<=context["cursor"]
+                        or json.loads(row["movement"])["previous_block"]+1<context["first"]
+                        or not 0<=now-row["timestamp"]<=PROVISIONAL_MAX_AGE
+                        or daily.get(day,Decimal(0))+value>MICRO_DAILY):
+                        return dict(result,reason="Unreconciled wallet movements")
+                    daily[day]=daily.get(day,Decimal(0))+value
+                    deposit=value
+                    provisional+=value
+                    count+=1
+                elif row["selected_deposit"] is not None:
+                    deposit,withdrawal=decimal(row["selected_deposit"]),decimal(row["selected_withdrawal"])
+                elif changes<=selected:
+                    deposit,withdrawal=decimal(row["deposit"]),decimal(row["withdrawal"])
+                elif changes.isdisjoint(selected):
+                    pass
+                else:
+                    return dict(result,reason="Selected capital flow classification required",
+                                ambiguous_block=row["block"])
+            before_flow=nav-deposit+withdrawal
+            if before_flow<=0 or nav<=0 or units<=0:
+                return dict(result,reason="Zero or inconsistent selected capital; review required")
+            price=before_flow/units
+            units=nav/price
+            peak=max(peak,price)
+        return dict(state="ready",reason=None,revision=revision,nav_usd=fmt(nav),
+                    peak_usd=fmt(max(nav,peak*units)),return_pct=fmt((price-1)*100),
+                    drawdown_pct=fmt((1-price/peak)*100),provisional_usd=fmt(provisional),
+                    provisional_count=count,auto_microcredits=sum(r["source"]=="finalized_microcredit" for r in rows))
+
+
+
+def projection(db,wallet,now,folder=None):
     meta = verify(db,wallet)
     status = json.loads(meta["status"])
     row = db.execute("SELECT * FROM observations ORDER BY block DESC LIMIT 1").fetchone()
@@ -258,7 +469,8 @@ def projection(db,wallet,now):
                 withdrawals+=decimal(m["withdrawal"])
         valid=bool(latest and not stale and status["state"]=="ready" and baseline and row["total_usd"] is not None)
         pnl=fmt(decimal(row["total_usd"])-decimal(baseline["total_usd"])-deposits+withdrawals) if valid and not pending else None
-    recent=[movement_row(r) for r in db.execute(MOVEMENTS_SQL+" ORDER BY o.block DESC LIMIT 15")]
+    details=movement_details(db)
+    recent=[movement_row(r,details) for r in db.execute(MOVEMENTS_SQL+" ORDER BY o.block DESC LIMIT 15")]
     history=[dict(block=r["block"],timestamp=r["timestamp"],total_usd=r["total_usd"])
              for r in db.execute("SELECT block,timestamp,total_usd FROM observations ORDER BY block DESC LIMIT 96")]
     return dict(state="unavailable" if stale else status["state"],stale=stale,source=SOURCE,status=status,
@@ -266,7 +478,8 @@ def projection(db,wallet,now):
                 baseline_timestamp=baseline["timestamp"] if baseline else None,
                 pending_movements=pending,confirmed_deposits_usd=fmt(deposits),
                 confirmed_withdrawals_usd=fmt(withdrawals),estimated_pnl_usd=pnl,
-                movements=recent,history=list(reversed(history)))
+                movements=recent,history=list(reversed(history)),
+                capital_reference=capital_reference(db,wallet,now,folder) if valid else dict(state="blocked",reason="Current wallet valuation unavailable"))
 
 
 def dashboard_valuation(folder,now):
@@ -276,7 +489,7 @@ def dashboard_valuation(folder,now):
     try:
         with closing(connect(path,True)) as db:
             db.execute("BEGIN")
-            return projection(db,sc.read_state(folder),now)
+            return projection(db,sc.read_state(folder),now,folder)
     except (OSError,sqlite3.Error,ValueError,KeyError,TypeError):
         return dict(state="unavailable")
 
@@ -292,6 +505,8 @@ def main(argv=None):
     p.add_argument("--deposit-usd",required=True)
     p.add_argument("--withdrawal-usd",required=True)
     p.add_argument("--replace",action="store_true")
+    p.add_argument("--selected-deposit-usd")
+    p.add_argument("--selected-withdrawal-usd")
     args=parser.parse_args(argv)
     folder=args.session
     path=folder/PATH
@@ -307,7 +522,7 @@ def main(argv=None):
             os.close(fd)
             with closing(connect(path)) as db, db:
                 initialize(db,wallet)
-                print(json.dumps(projection(db,wallet,now),indent=2))
+                print(json.dumps(projection(db,wallet,now,folder),indent=2))
             return 0
         if not path.is_file():
             raise ValueError("Initialize valuation first")
@@ -318,14 +533,25 @@ def main(argv=None):
             result=0
             if args.action=="update":
                 result=update(db,wallet,now)
+                if result==0:
+                    db.execute("SAVEPOINT micro_reconciliation")
+                    try:
+                        reconcile_micro(db,folder,wallet,now)
+                    except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, InvalidOperation):
+                        db.execute("ROLLBACK TO micro_reconciliation")
+                        print("Automatic microcredit reconciliation deferred; valuation retained",file=sys.stderr)
+                    finally:
+                        db.execute("RELEASE micro_reconciliation")
             elif args.action=="reconcile":
-                reconcile(db,args.block,args.deposit_usd,args.withdrawal_usd,now,args.replace)
+                reconcile(db,args.block,args.deposit_usd,args.withdrawal_usd,now,args.replace,
+                          args.selected_deposit_usd,args.selected_withdrawal_usd)
             if args.action=="movements":
-                output=[movement_row(r) for r in db.execute(MOVEMENTS_SQL+" ORDER BY o.block")]
+                details=movement_details(db)
+                output=[movement_row(r,details) for r in db.execute(MOVEMENTS_SQL+" ORDER BY o.block")]
             elif args.action=="history":
                 output=[json.loads(r["data"]) for r in db.execute("SELECT data FROM observations ORDER BY block")]
             else:
-                output=projection(db,wallet,now)
+                output=projection(db,wallet,now,folder)
             print(json.dumps(output,indent=2))
             return result
     except (OSError,sqlite3.Error,ValueError,KeyError,TypeError,InvalidOperation):
