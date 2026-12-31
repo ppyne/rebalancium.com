@@ -7,6 +7,9 @@
 - Preserve the distinction between hypothetical asset-backed treasury shares
   and the existing personal rUSDC bookkeeping token.
 - Link the research roadmap from the README and dashboard footer.
+- Record the planned USDC-backed rUSDC vault on Base: fixed configurable
+  allocation targets first, dynamic treasury optimization later; identify
+  vault shares separately from the legacy bookkeeping token.
 
 ## 0.32.0 - 2026-12-31
 

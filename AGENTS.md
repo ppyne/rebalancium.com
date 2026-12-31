@@ -16,3 +16,8 @@
   features as implemented or change the personal rUSDC bookkeeping semantics
   into an investment claim. Review the security and regulatory launch gates
   before proposing any public investment functionality.
+
+- The planned yield-bearing rUSDC vault uses fixed configurable treasury
+  allocation weights first. Dynamic optimization is a later research phase.
+  The legacy rUSDC and planned vault shares must be distinguished by chain
+  ID and contract address, not ticker; never reinterpret the legacy balance.

@@ -15,9 +15,12 @@ or execute blockchain transactions.
 ## Long-term vision
 
 Rebalancium aims to combine a yield-bearing treasury with quantitative,
-risk-aware allocation. A future asset-backed treasury share could expose the
-net return of underlying lending or savings positions while capital awaits
-favourable market conditions. Investors could choose their own strategy
+risk-aware allocation. The planned yield-bearing rUSDC token will represent
+shares in a separate USDC-backed ERC-4626 vault on Base. Its value per share
+would reflect the net return of underlying lending or savings positions while
+capital awaits favourable market conditions. The first personal prototype
+will use fixed, configurable allocation weights across approved positions;
+dynamic yield and risk optimization is a later research phase. Investors could choose their own strategy
 profile and act independently on market signals, or explicitly delegate
 bounded execution to an automated strategy.
 
@@ -30,7 +33,8 @@ See [Project vision and roadmap](VISION.md) for the proposed economic model,
 investor modes, security boundaries and regulatory launch gates. This is
 research, not an available investment product, offer or live execution
 service. The existing personal rUSDC bookkeeping token is not this future
-asset-backed share.
+asset-backed share, even though both use the same symbol. Distinguish the
+contracts by chain ID and address, never by symbol alone.
 
 ## Build and test
 
@@ -2427,8 +2431,9 @@ reinitialization. Upgrade the code and let the next scheduled scan resume.
 
 ### Declared external USDC reserve — rUSDC (0.32.0)
 
-This existing bookkeeping token must remain distinct from the hypothetical
-asset-backed treasury shares described in [VISION.md](VISION.md).
+This existing bookkeeping token must remain distinct from the planned
+asset-backed rUSDC treasury shares described in [VISION.md](VISION.md).
+The contracts will have different addresses; the symbol alone is ambiguous.
 
 rUSDC is a personal **non-transferable bookkeeping token**, not a stablecoin,
 financial claim, collateral position, market asset or proof of external funds.

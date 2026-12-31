@@ -24,12 +24,13 @@ the value of any investment below its starting value and its benchmark.
 - **Treasury:** evaluate diversified, explicitly approved lending and savings
   positions, potentially using existing protocols such as Aave, Morpho or
   Compound. These are research candidates, not approved investments.
-- **Treasury shares:** investigate a separate asset-backed share (working
-  name: Rebalancium Treasury Shares; symbol undecided), potentially using an
-  ERC-4626 vault. Deposits would mint shares and withdrawals would redeem
-  shares according to actual net asset value and available liquidity.
-  The share price would reflect realized underlying gains, losses and fees.
-  A secondary market price may diverge from net asset value.
+- **Treasury shares (rUSDC):** the agreed target is a separate, USDC-backed,
+  yield-bearing ERC-4626 vault on Base whose ERC-20 share symbol is rUSDC.
+  Deposits would mint shares and withdrawals would redeem shares according
+  to actual net asset value and available liquidity. Yield is reflected in
+  the USDC value per share, not by automatically increasing share balances.
+  Losses and fees can reduce that value. A secondary market price may diverge
+  from net asset value.
 - **Market oracle:** verifiable price and market data with freshness, deviation
   and failure checks; separate market data from the quantitative strategy
   engine, which produces signals and target weights.
@@ -43,7 +44,38 @@ the value of any investment below its starting value and its benchmark.
 The current rUSDC contract is a personal, non-transferable bookkeeping
 indicator of declared external reserves. It is not asset-backed or redeemable
 and must not be used to hold investor assets or repurposed as this proposed
-treasury share.
+treasury share. Although the planned vault shares use the same rUSDC symbol,
+the two instruments must have distinct contract addresses and identities
+(chain ID plus contract address). The existing bookkeeping contract and its
+accounting semantics remain unchanged; integrations must explicitly
+distinguish them and never infer backing from the symbol alone.
+
+## Treasury allocation strategy
+
+**Phase one: fixed, operator-configurable target weights.** The personal
+prototype targets native USDC on Base with a separate ERC-4626 vault.
+Allocate deposits among explicitly approved lending positions by configured
+percentage weights, subject to position limits and available liquidity.
+Candidate protocols are Aave, Morpho and Compound; exact markets and weights
+remain to be selected and validated. No leverage, dynamic yield chasing or
+market timing inside the treasury in this phase. Target weights may drift
+as yields, deposits and withdrawals change; a separately authorized,
+bounded rebalance can restore them. Validate weights, account for idle USDC,
+and model fees and liquidity constraints. Never assume a target can be
+achieved when withdrawals or deposits into an underlying position are
+unavailable.
+
+**Phase two: dynamic treasury optimization.** Only after the fixed-weight
+prototype is tested and its risks are understood, research automated
+allocation among eligible lending positions using net yield, risk, liquidity,
+costs and concentration constraints. Compare it against the fixed-weight
+baseline. Require explicit authorization and technical review before enabling
+automated execution. This is separate from the market-regime strategy that
+may allocate capital to volatile assets.
+
+The initial use case is personal own-capital experimentation, starting on
+Base Sepolia or a suitable local test environment. No live third-party
+capital or public issuance is part of phase one.
 
 ## Investor modes (proposed)
 
@@ -107,5 +139,5 @@ underperform the passive treasury or lose capital.
    regulatory exemption. Do not activate public investment functionality
    before satisfying the applicable gates.
 
-The eventual design, legal classification, underlying assets, symbol,
-jurisdiction and commercial terms remain undecided.
+The exact contract design, legal classification, underlying markets, initial
+weights, jurisdiction and commercial terms remain undecided.
