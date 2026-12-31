@@ -54,6 +54,19 @@ def tokens(network):
             **TOKEN_CONTRACTS[network]}
 
 
+def registered_tokens(state):
+    registry = tokens(state["network"])
+    contract = state.get("reserve_contract")
+    if contract is not None:
+        if (state["network"] != "base" or not isinstance(contract, str)
+                or not re.fullmatch(r"0x[0-9a-fA-F]{40}", contract)
+                or int(contract, 16) == 0 or contract.lower() == state["address"].lower()
+                or contract.lower() in {a.lower() for a, _ in registry.values()}):
+            raise ValueError("Invalid rUSDC reserve contract")
+        registry["rUSDC"] = (contract, 6)
+    return registry
+
+
 def asset_preferences(state):
     # Old sessions have no asset selection. Preserve the observed legacy
     # pair until explicitly changed; do not imply an automatic conversion.
@@ -93,7 +106,7 @@ SAFE_VALIDATION = {
     "RPC response truncated", "Malformed RPC JSON", "Invalid RPC envelope",
     "RPC receipt unavailable", "RPC transaction unavailable", "RPC block unavailable",
     "Invalid transaction receipt", "Invalid transaction response", "Invalid block response",
-    "Invalid log response", "RPC transport failure",
+    "Invalid log response", "RPC transport failure", "rUSDC owner does not match monitored wallet",
 }
 RPC_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError)
 
@@ -148,7 +161,7 @@ def provider_poll(state, now, override=None, observer=None):
             nonlocal stage
             stage = method
             if method == "eth_call" and observer is None:
-                symbol = next((name for name, (contract, _) in tokens(network).items()
+                symbol = next((name for name, (contract, _) in registered_tokens(state).items()
                                if contract == params[0]["to"]), "registered token")
                 stage += " " + symbol
                 stage += " decimals" if params[0]["data"] == "0x313ce567" else " balance"
@@ -240,11 +253,13 @@ def observe(state, call, now):
         raise ValueError("Block timestamp outside freshness limits")
     address = state["address"]
     balances = {"ETH": units(quantity(call("eth_getBalance", [address, tag])), 18)}
-    for symbol, (contract, decimals) in tokens(state["network"]).items():
+    for symbol, (contract, decimals) in registered_tokens(state).items():
         def token(data):
             return word(call("eth_call", [dict(to=contract, data=data), tag]))
         if token("0x313ce567") != decimals:
             raise ValueError("Unexpected token decimals")
+        if symbol == "rUSDC" and token("0x8da5cb5b") != int(address, 16):
+            raise ValueError("rUSDC owner does not match monitored wallet")
         balances[symbol] = units(token("0x70a08231" + address[2:].lower().rjust(64, "0")), decimals)
     check = call("eth_getBlockByNumber", [tag, False])
     if check["hash"] != block_hash or check["number"] != tag:
@@ -263,19 +278,20 @@ def read_state(folder):
             not re.fullmatch(r"0x[0-9a-fA-F]{40}", state["address"])):
         raise ValueError("Invalid wallet session")
     asset_preferences(state)
+    registered_tokens(state)
     return state
 
 
 def projection(state, now):
     snapshot = state.get("snapshot")
     btc, eth = asset_preferences(state)
-    registry = tokens(state["network"])
+    registry = registered_tokens(state)
     observed_assets = ["ETH", *registry]
     # Explicit allowlist: never publish wallet address, recipient or RPC credentials.
     return dict(mode="selfcustody_read_only", network=state["network"],
                 profile=state["profile"], initial_profile=state["initial_profile"],
                 profile_changes=state["profile_changes"],
-                reserve="USDC", bitcoin_token=btc, ethereum_token=eth,
+                reserve="USDC", declared_reserve="rUSDC" if "rUSDC" in registry else None, bitcoin_token=btc, ethereum_token=eth,
                 gas_token="ETH", native_eth_reserved_only=eth != "ETH",
                 asset_changes=state.get("asset_changes", []),
                 token_contracts={symbol: contract for symbol, (contract, _) in registry.items()},
@@ -319,6 +335,7 @@ def main(argv=None):
     init.add_argument("--profile", choices=NAMES, required=True)
     asset_arguments(init, defaults=True)
     asset_arguments(sub.add_parser("set-assets"))
+    sub.add_parser("set-reserve").add_argument("contract", help="Locally verified deployed rUSDC contract on Base")
     sub.add_parser("status")
     sub.add_parser("update")
     sub.add_parser("set-profile").add_argument("profile", choices=NAMES)
@@ -359,6 +376,20 @@ def main(argv=None):
                         timestamp=stamp(now), previous_bitcoin=btc, previous_ethereum=eth,
                         bitcoin_token=new_btc, ethereum_token=new_eth))
                     state.update(bitcoin_token=new_btc, ethereum_token=new_eth)
+            elif args.action == "set-reserve":
+                contract = args.contract.lower()
+                if state.get("reserve_contract") and state["reserve_contract"] != contract:
+                    raise ValueError("rUSDC contract already bound; use a new session to change it")
+                if not state.get("reserve_contract"):
+                    candidate = dict(state, reserve_contract=contract)
+                    registered_tokens(candidate)
+                    # Observe the actual owner and zero balance before registration;
+                    # never retroactively ascribe existing declarations to this ledger.
+                    observation, _ = provider_poll(candidate, now, os.environ.get("REBALANCIUM_RPC_URL") or None)
+                    if observation["balances"]["rUSDC"] != "0.000000":
+                        raise ValueError("Register rUSDC at zero balance before minting")
+                    state["reserve_contract"] = contract
+                    state["status"] = dict(state="waiting", observed_at=stamp(now))
             elif args.action == "update":
                 try:
                     snapshot, status = provider_poll(state, now, os.environ.get("REBALANCIUM_RPC_URL") or None)

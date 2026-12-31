@@ -275,12 +275,20 @@ function renderWallets(){
     walletTable(ad,["Asset","Current weight","Indicative target","Indicative change"],Object.entries(advisor.targets_bps).map(([asset,target])=>
       [asset,pct(advisor.actual_pct?.[asset]),pct(target/100),usable&&advisor.legs_cents?.[asset]!=null?money(advisor.legs_cents[asset]/100):"—"]),"No allocation evaluated.");
   }
+  if(w.declared_reserve){
+    const funding=node("dl",null,"metrics");
+    metric(funding,"Real USDC in wallet",money(advisor.wallet_usdc_usd));
+    metric(funding,"Declared external reserve",money(advisor.declared_reserve_usd));
+    metric(funding,"Funding required (estimated USDC)",usable?String(advisor.funding_required_usdc??"—"):"—");
+    ad.append(funding);
+    if(usable&&Number(advisor.funding_required_usd)>0)ad.append(node("p","Conditional only: bring real USDC into this wallet and burn matching rUSDC, then reconcile and refresh. Do not trade on this proposal until funded.","wallet-warning"));
+  }
   if(advisor.mail_error)ad.append(node("p",advisor.mail_error,"wallet-warning"));
   ad.append(node("p","Experimental shadow calculation. No executable quote, order, signing or automatic investment. Review all costs before acting.","muted small"));detail.append(ad);
   const grids=node("div",null,"detail-grid wallet-grid");
   const value=walletPanel("Portfolio value",v.state),current=!offline&&!v.stale&&v.state==="ready";
-  value.append(node("div",money(latest?.total_usd),"amount"),node("p",latest?"Observed inventory · "+walletDate(latest.timestamp):"Waiting for a complete valuation","muted small"));
-  const c=node("canvas");c.id="wallet-value-chart";c.setAttribute("role","img");c.setAttribute("aria-label","Recent registered inventory USD values");value.append(c,node("p","Recent observations · includes deposits and withdrawals; not investment performance.","muted small"));
+  value.append(node("div",money(latest?.total_usd),"amount"),node("p",latest?(w.declared_reserve?"Observed inventory + declared reserve · ":"Observed inventory · ")+walletDate(latest.timestamp):"Waiting for a complete valuation","muted small"));
+  const c=node("canvas");c.id="wallet-value-chart";c.setAttribute("role","img");c.setAttribute("aria-label","Recent registered inventory and declared reserve values");value.append(c,node("p","Recent observations · includes deposits and withdrawals; not investment performance.","muted small"));
   if(!current&&latest)value.append(node("p","Stale or incomplete valuation. Last recorded amounts only.","wallet-warning"));
   if(v.status?.reason)value.append(node("p",v.status.reason,"wallet-warning"));
   const accounting=walletPanel("Capital accounting",v.pending_movements?"pending":v.state);
@@ -301,12 +309,15 @@ function renderWallets(){
   const bar=node("div",null,"wallet-allocation");const total=latest?.total_usd==null?null:Number(latest.total_usd);
   if(total>0){for(const [i,a] of w.observed_assets.entries()){const amount=latest.values_usd[a];if(Number(amount)>0){const part=node("div");part.style.width=(100*Number(amount)/total)+"%";part.style.backgroundColor=colors[i%colors.length];part.title=a+" "+pct(100*Number(amount)/total);bar.append(part);}}assets.append(bar);}
   walletTable(assets,["Asset","Role","Balance","USD price","USD value","Weight"],w.observed_assets.map((a,i)=>{
-    const role=a==="ETH"&&w.native_eth_reserved_only?"Gas reserve":[w.bitcoin_token,w.ethereum_token,w.reserve].includes(a)?"Selected":"Observed only";
-    const tag=node("span");const dot=node("span",null,"dot");dot.style.backgroundColor=colors[i%colors.length];tag.append(dot,node("span",a));
+    const role=a==="rUSDC"?"Declared reserve (not spendable)":a==="ETH"&&w.native_eth_reserved_only?"Gas reserve":[w.bitcoin_token,w.ethereum_token,w.reserve].includes(a)?"Selected":"Observed only";
+    const tag=node("span");const dot=node("span",null,"dot");dot.style.backgroundColor=colors[i%colors.length];if(a==="rUSDC"){
+      const img=document.createElement("img");img.src="/rusdc.svg";img.alt="";img.width=22;img.height=22;
+      tag.append(img,node("span",a));
+    }else tag.append(dot,node("span",a));
     const mark=latest?.values_usd[a];
     return [tag,role,w.snapshot?.balances[a]??"—",money(latest?.quotes[a]?.price_usd),money(mark),total>0&&mark!=null?pct(100*Number(mark)/total):"—"];
   }),"No registered assets.");
-  assets.append(node("p","Registered inventory only · prices from "+(v.source||"configured source")+" · balance snapshots are unfinalized. Unknown tokens and DeFi positions excluded.","muted small"));
+  assets.append(node("p","Registered inventory only · prices from "+(v.source||"configured source")+" · balance snapshots are unfinalized. Unknown tokens and DeFi positions excluded. rUSDC is a manual USDC-denominated declaration, not a priced or spendable token.","muted small"));
   if(latest?.missing.length)assets.append(node("p","Missing prices: "+latest.missing.join(", ")+" · Priced subtotal: "+money(latest.subtotal_usd),"wallet-warning"));detail.append(assets);
   const lower=node("div",null,"detail-grid wallet-grid"),gasCard=walletPanel("Gas reserve",gas.state),connection=walletPanel("Observation status",w.status.state);
   const gm=node("dl",null,"metrics");if(g){metric(gm,"Native ETH",g.balance_eth);metric(gm,"Planning reserve (ETH)",g.budget_eth);metric(gm,"Shortfall (ETH)",g.shortfall_eth);metric(gm,"Estimated operations",String(g.planning_operations));}metric(gm,"Email alerts",gas.notifications_enabled?"Enabled":"Not configured");gasCard.append(gm,node("p","Planning estimate, not a swap quote.","muted small"));if(gas.status?.error)gasCard.append(node("p",gas.status.error,"wallet-warning"));if(gas.status?.mail_error)gasCard.append(node("p",gas.status.mail_error,"wallet-warning"));

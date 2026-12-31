@@ -103,7 +103,7 @@ def scan(wallet,call,cursor,span):
     end_block=block_info(call("eth_getBlockByNumber",[hex(end),False]))
     if end_block[0]!=end:
         raise ValueError("Block changed during observation")
-    registry={address.lower():(symbol,decimals) for symbol,(address,decimals) in sc.tokens(wallet["network"]).items()}
+    registry={address.lower():(symbol,decimals) for symbol,(address,decimals) in sc.registered_tokens(wallet).items()}
     owner=topic(wallet["address"])
     found={}
     for topics in ([TRANSFER,owner],[TRANSFER,None,owner]):

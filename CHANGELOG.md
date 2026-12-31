@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.32.0 - 2026-12-31
+
+- Add an optional private rUSDC contract registration for declared external USDC reserves on Base.
+- Track non-transferable mint/burn units at the USDC mark, separately from spendable funds.
+- Keep existing history and require manual reconciliation of reserve movements.
+- Show conditional funding shortfalls and the rUSDC icon, without signing or execution.
+
 ## 0.31.1 - 2026-12-25
 
 - Bound RPC response reads by method, allowing larger receipts and log queries.

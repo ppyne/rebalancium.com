@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.31.1 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.32.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -2397,3 +2397,78 @@ explicitly via REBALANCIUM_RPC_URL if necessary.
 
 Existing sessions, journal databases and cron commands need no migration or
 reinitialization. Upgrade the code and let the next scheduled scan resume.
+
+
+### Declared external USDC reserve — rUSDC (0.32.0)
+
+rUSDC is a personal **non-transferable bookkeeping token**, not a stablecoin,
+financial claim, collateral position, market asset or proof of external funds.
+Its owner declares their external USDC-equivalent reserve; no one redeems it for
+money and no real assets belong in the contract. The advisor counts it in the
+USDC allocation at the current native USDC USD mark; it is never spendable.
+Only an explicit Base contract selected by the operator is read. No private
+reserve contract address is sent to the pricing service. No deployment,
+transaction construction, signing or submission is performed by Rebalancium.
+
+1. Review `contracts/RUSDC.sol`. Compile in Remix with Solidity **0.8.24**,
+   optimizer disabled, EVM version Paris. Test on a test network first if
+   desired. Deploy to Base using your wallet, with the monitored wallet as
+   `owner_`. Verify source and owner; the contract starts with zero supply.
+   Never send USDC or ETH to the contract. No transfer or approval is supported,
+   and the owner is immutable. A lost owner key cannot be recovered.
+2. Before minting anything, register your verified contract in the local session:
+
+   ```sh
+   python3 scripts/selfcustody.py --session reports/selfcustody-ledger set-reserve YOUR_CONTRACT_ADDRESS
+   python3 scripts/selfcustody.py --session reports/selfcustody-ledger update
+   python3 scripts/wallet_valuation.py --session reports/selfcustody-ledger update
+   ```
+
+   Registration is optional and one-time per session. It checks Base, six
+   decimals, owner identity and a zero balance via a read-only RPC observation.
+   It does not authenticate arbitrary bytecode; the operator must verify the
+   exact deployed source. Existing observations and journal history remain.
+   A new valuation block may be needed after registration.
+3. Use your wallet to call `mint(amount)` on the contract. One rUSDC is one
+   million raw units: `200000000` declares 200 USDC. Use `burn(amount)` to
+   remove units; only the owner may mint or burn. Both produce Transfer logs.
+   Confirm only actual external reserves, net of withdrawals, and manually
+   update the declared balance as accrued yield or actual losses change it.
+   Do not include an on-chain USDC balance already observed by Rebalancium.
+4. Review the existing movement journal and reconcile actual external flows.
+   A new reserve declaration of capital not previously counted is an external
+   contribution; a mint for earned interest is not a contribution. Do not
+   classify deposits as income. When repatriating, **burn first**, then move
+   the matching USDC into the wallet. Do not act on intermediate proposals;
+   wait for observations of both legs and reconcile. If both legs appear in
+   the same observation, the combined selected capital flow is zero (account
+   for any unrelated flows separately). If they appear in separate samples,
+   classify the temporarily unobserved funds out of the selected sleeve at
+   the burn, then back into the sleeve at receipt, using the observed USD
+   values. This avoids recording an artificial gain/drawdown from the transit.
+   Reconcile both together after verifying the transfers. Gas remains a
+   separate observed native ETH movement; when mixed assets change, use the
+   explicit selected-flow fields. Existing bounded USDC microcredit rules
+   remain; do not use micro-sized transfers for reserve funding.
+5. The shadow advisor shows real wallet USDC, declared external reserve and an
+   estimated real USDC funding shortfall, using the existing swap friction
+   assumptions. An order needing funds is expressly conditional; the reserve
+   might not be withdrawable. Repatriation and burn gas are not included in
+   the swap estimate. Refresh and reconcile before acting on a new proposal.
+   The reserve is not priced by the market, verified as backed or automatically
+   synchronized with Morpho or any other provider. Never trade rUSDC.
+
+The local dashboard serves `web/rusdc.svg`, derived from the project logo with
+an Aave Web3 Icons USDC badge (MIT notice in `licenses/aave-web3-icons-MIT.txt`).
+The icon can be published as token metadata where supported; ERC-20 does not
+standardize on-chain icons.
+
+Optional isolated EVM smoke test (not required by the Python/C++ toolchain):
+
+```sh
+npm install --prefix /tmp/rusdc-tools --no-audit --no-fund solc@0.8.24 ethers@6.18.0 ganache@7.9.2
+NODE_PATH=/tmp/rusdc-tools/node_modules node contracts/test-rusdc.cjs
+```
+
+This test deploys only on a temporary local chain with ephemeral test accounts.
+It is not a third-party security audit.

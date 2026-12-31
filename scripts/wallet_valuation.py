@@ -83,7 +83,7 @@ def wallet_snapshot(wallet, now):
     if (wallet["status"]["state"] != "ready" or not snap or
             not -120 <= now-snap["timestamp"] <= sc.MAX_AGE):
         raise ValueError("Wallet observation unavailable or stale")
-    keys = quote_keys(wallet["network"])
+    keys = ["ETH", *sc.registered_tokens(wallet)]
     balances = {symbol: fmt(decimal(snap["balances"][symbol])) for symbol in keys}
     return dict(block=snap["block"], block_hash=snap["block_hash"],
                 timestamp=snap["timestamp"], balances=balances)
@@ -92,6 +92,11 @@ def wallet_snapshot(wallet, now):
 def valuation(snap, prices, wallet):
     values, missing = {}, []
     btc,eth = sc.asset_preferences(wallet)
+    prices = dict(prices)
+    # Declared bookkeeping units follow the native USDC mark, not a market
+    # quote. Never send the privately configured contract to a price provider.
+    if "rUSDC" in snap["balances"] and "USDC" in prices:
+        prices["rUSDC"] = dict(prices["USDC"], declared=True)
     with localcontext() as ctx:
         ctx.prec = 100
         for symbol, amount in snap["balances"].items():
@@ -104,11 +109,13 @@ def valuation(snap, prices, wallet):
                 missing.append(symbol)
         subtotal = sum((decimal(v) for v in values.values()), Decimal(0))
         selected = {btc,eth,"USDC"}
-        selected_value = None if selected.intersection(missing) else fmt(sum(
-            (decimal(values[k]) for k in selected), Decimal(0)))
+        cash_assets = selected | ({"rUSDC"} if "rUSDC" in snap["balances"] else set())
+        selected_value = None if cash_assets.intersection(missing) else fmt(sum(
+            (decimal(values[k]) for k in cash_assets), Decimal(0)))
         return dict(**snap, quotes=prices, values_usd=values, missing=missing,
                     subtotal_usd=fmt(subtotal), total_usd=None if missing else fmt(subtotal),
                     selected_usd=selected_value, selected_assets=sorted(selected),
+                    declared_reserve_usd=values.get("rUSDC") if "rUSDC" in snap["balances"] else None,
                     gas_usd=values.get("ETH") if eth!="ETH" else None)
 
 
@@ -171,9 +178,9 @@ def record(db, snap, prices, wallet, now):
             return
         with localcontext() as ctx:
             ctx.prec = 100
-            changes = {k:fmt(decimal(v)-decimal(older["balances"][k]))
+            changes = {k:fmt(decimal(v)-decimal(older["balances"].get(k,"0") if k=="rUSDC" else older["balances"][k]))
                        for k,v in snap["balances"].items()
-                       if decimal(v)!=decimal(older["balances"][k])}
+                       if decimal(v)!=decimal(older["balances"].get(k,"0") if k=="rUSDC" else older["balances"][k])}
         if changes:
             signs = {decimal(v, signed=True)>0 for v in changes.values()}
             kind = "mixed" if len(signs)==2 else "inflow_candidate" if True in signs else "outflow_candidate"
@@ -421,9 +428,9 @@ def capital_reference(db,wallet,now,folder=None):
                     count+=1
                 elif row["selected_deposit"] is not None:
                     deposit,withdrawal=decimal(row["selected_deposit"]),decimal(row["selected_withdrawal"])
-                elif changes<=selected:
+                elif changes<=selected|({"rUSDC"} if wallet.get("reserve_contract") else set()):
                     deposit,withdrawal=decimal(row["deposit"]),decimal(row["withdrawal"])
-                elif changes.isdisjoint(selected):
+                elif changes.isdisjoint(selected|({"rUSDC"} if wallet.get("reserve_contract") else set())):
                     pass
                 else:
                     return dict(result,reason="Selected capital flow classification required",

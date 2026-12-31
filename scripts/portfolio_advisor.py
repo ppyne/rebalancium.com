@@ -2,7 +2,7 @@
 """Read-only shadow allocation proposals using verified paper signals and wallet marks."""
 import argparse
 from contextlib import closing
-from decimal import Decimal, ROUND_DOWN
+from decimal import Decimal, ROUND_DOWN, ROUND_UP
 from email.message import EmailMessage
 from email.policy import SMTP
 from email.utils import formatdate
@@ -30,7 +30,7 @@ else:
     import proposal_alerts as alerts
 
 FILE = "advisor.json"
-POLICY = "shadow-profile-unitized-v2"
+POLICY = "shadow-profile-unitized-v3"
 DEFAULTS = dict(min_leg_cents=500, band_bps=500, swap_cost_bps=30, max_cost_bps=100)
 PROFILES = dict(conservative=(.95,3),defensive=(.90,3),growth=(.80,5))
 MAX_AGE = 900
@@ -138,7 +138,7 @@ def actual_reference(folder,wallet,now):
         selected={btc,eth,"USDC"}
         check(set(latest["selected_assets"])==selected,"Selected assets changed; await valuation")
         check(all(val.decimal(amount)==0 for k,amount in latest["balances"].items()
-                  if k not in selected|{"ETH"}),"Unselected token holdings require review")
+                  if k not in selected|{"ETH"}|({"rUSDC"} if wallet.get("reserve_contract") else set())),"Unselected token holdings require review")
         nav=val.decimal(reference["nav_usd"])
         peak=val.decimal(reference["peak_usd"])
         check(nav>0 and peak>=nav,"Invalid selected capital")
@@ -165,11 +165,15 @@ def plan(latest,nav,peak,btc,eth,profile,signal,gas_view,config,now):
     weight=math.floor(budget*5000+1e-9)
     targets={btc:weight,eth:weight,"USDC":10000-2*weight}
     current={a:val.decimal(latest["values_usd"][a]) for a in targets}
+    spendable = current["USDC"]
+    declared = val.decimal(latest["values_usd"].get("rUSDC","0"))
+    current["USDC"] += declared
     info=dict(policy=POLICY,profile=profile,signal=signal,nav_usd=str(nav),peak_usd=str(peak),
               drawdown_pct=float((1-nav/peak)*100),targets_bps=targets,
               actual_pct={a:float(current[a]/nav*100) for a in targets},legs_cents={},
               estimated_cost_usd=None,expires_at=min(now+600,signal["valid_until"]),
-              reference_revision=reference.get("revision"),provisional_usd=str(provisional))
+              reference_revision=reference.get("revision"),provisional_usd=str(provisional),
+              wallet_usdc_usd=str(spendable), declared_reserve_usd=str(declared), funding_required_usd="0", funding_required_usdc="0")
     check(info["expires_at"]>now,"Scheduled signal expired")
     legs={}
     # Dollar marks are indicative; min trade and fee cap are extra live guards.
@@ -203,8 +207,13 @@ def plan(latest,nav,peak,btc,eth,profile,signal,gas_view,config,now):
         else: sells+=amount
     check(val.decimal(g["balance_eth"])>=per_leg*len(legs),"Insufficient native gas for planned legs")
     if buys and buys+total_cost>current["USDC"]-provisional+sells:
-        return dict(info,state="blocked",reason="Indicative buys exceed available USDC after estimated friction")
-    return dict(info,state="proposal",reason="Indicative allocation change; verify actual executable quotes",
+        return dict(info,state="blocked",reason="Indicative buys exceed real and declared USDC after estimated friction")
+    shortfall=max(Decimal(0),buys+total_cost-(spendable-provisional+sells)) if buys else Decimal(0)
+    info["funding_required_usd"]=str(shortfall)
+    if shortfall:
+        mark=val.decimal(latest["quotes"]["USDC"]["price_usd"])
+        info["funding_required_usdc"]=str((shortfall/mark).quantize(Decimal("0.000001"),rounding=ROUND_UP))
+    return dict(info,state="proposal",reason=("Conditional proposal: repatriate declared reserve and burn corresponding rUSDC before trading" if shortfall else "Indicative allocation change; verify actual executable quotes"),
                 legs_cents=legs,estimated_cost_usd=str(total_cost))
 
 
@@ -232,7 +241,10 @@ def message(journal,event,now):
     lines=["Experimental shadow calculation, not an executable quote or order.",
            "Review the current local observatory and verify actual prices, gas, slippage and token contracts.",
            "No transaction was constructed, signed or submitted.",
+           "Declared rUSDC is not spendable. Review current funding required on the dashboard; repatriate USDC and reconcile before trading.",
            "Expires (UTC): "+paper.stamp(proposal["expires_at"])]
+    if proposal["context"].endswith("-funding"):
+        lines.append("CONDITIONAL: actual USDC funding is insufficient. Verify the amount, repatriate and reconcile, then obtain a fresh proposal.")
     if proposal["kind"]=="cancel":
         lines.append("The previous indicative proposal is no longer actionable.")
     for asset,weight in sorted(proposal["targets_bps"].items()):
@@ -250,7 +262,7 @@ def notify(path,saved,now,program):
     r=saved["result"]
     valid=r["state"]=="proposal" and r["expires_at"]>now
     proposal=dict(kind="proposal" if valid else "cancel",
-                  context=(r["profile"]+"-shadow") if valid else "shadow",
+                  context=(r["profile"]+"-shadow"+("-funding" if val.decimal(r.get("funding_required_usd","0"))>0 else "")) if valid else "shadow",
                   targets_bps=r["targets_bps"] if valid else {},
                   legs_cents=r["legs_cents"] if valid else {},
                   expires_at=r["expires_at"] if valid else now+600)
@@ -265,7 +277,7 @@ def fingerprint(wallet):
     snapshot=wallet.get("snapshot")
     if not snapshot:
         return None
-    content=[sc.asset_preferences(wallet),snapshot["balances"]]
+    content=[sc.asset_preferences(wallet),snapshot["balances"],wallet.get("reserve_contract")]
     return hashlib.sha256(json.dumps(content,sort_keys=True).encode()).hexdigest()
 
 
