@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Document the long-term yield-bearing treasury, passive yield benchmark,
+  self-directed and bounded automated allocation modes, and launch gates.
+- Preserve the distinction between hypothetical asset-backed treasury shares
+  and the existing personal rUSDC bookkeeping token.
+- Link the research roadmap from the README and dashboard footer.
+
 ## 0.32.0 - 2026-12-31
 
 - Add an optional private rUSDC contract registration for declared external USDC reserves on Base.

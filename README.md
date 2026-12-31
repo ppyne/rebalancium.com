@@ -12,6 +12,26 @@ Rebalancium is a research and prospective paper-trading prototype. It can
 read public market data, but does not connect to wallets, place orders,
 or execute blockchain transactions.
 
+## Long-term vision
+
+Rebalancium aims to combine a yield-bearing treasury with quantitative,
+risk-aware allocation. A future asset-backed treasury share could expose the
+net return of underlying lending or savings positions while capital awaits
+favourable market conditions. Investors could choose their own strategy
+profile and act independently on market signals, or explicitly delegate
+bounded execution to an automated strategy.
+
+The target is to make idle capital productive and seek incremental
+risk-adjusted performance over a comparable passive treasury benchmark.
+Neither the benchmark nor principal nor excess performance is guaranteed.
+The treasury, signals and execution are separate components.
+
+See [Project vision and roadmap](VISION.md) for the proposed economic model,
+investor modes, security boundaries and regulatory launch gates. This is
+research, not an available investment product, offer or live execution
+service. The existing personal rUSDC bookkeeping token is not this future
+asset-backed share.
+
 ## Build and test
 
 Requires a C++17 compiler and Make. Python 3 is required for the test suite and the optional market data downloader. No third-party Python packages are needed.
@@ -358,6 +378,9 @@ Backtest performance is not a forecast.
 3. Adaptive rebalancing thresholds based on fees and volatility.
 4. DEX execution and variable lending yield models.
 5. Formal testing before any smart contract or wallet integration.
+6. Research a separate yield-bearing treasury share, self-directed and
+   automated strategies, and production security and regulatory gates as
+   specified in [VISION.md](VISION.md).
 
 ## Development principles
 
@@ -1309,6 +1332,9 @@ configurations and historical periods is retrospective; independent
 validation remains necessary.
 
 ### Execution architecture research
+
+The proposed long-term treasury and optional execution modes are described
+in [VISION.md](VISION.md); they do not change the current offline boundaries.
 
 Rebalancium is an offline decision engine, not a custody or settlement
 protocol. The Reserve Index DTF project
@@ -2400,6 +2426,9 @@ reinitialization. Upgrade the code and let the next scheduled scan resume.
 
 
 ### Declared external USDC reserve — rUSDC (0.32.0)
+
+This existing bookkeeping token must remain distinct from the hypothetical
+asset-backed treasury shares described in [VISION.md](VISION.md).
 
 rUSDC is a personal **non-transferable bookkeeping token**, not a stablecoin,
 financial claim, collateral position, market asset or proof of external funds.

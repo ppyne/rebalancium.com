@@ -10,3 +10,9 @@
 - Never store private keys, credentials, wallet secrets, or private financial
   data in this public repository.
 - Keep research simulation separate from real transaction execution.
+
+- Preserve the distinction between the current research prototype and the
+  future treasury and execution concepts in `VISION.md`. Do not present planned
+  features as implemented or change the personal rUSDC bookkeeping semantics
+  into an investment claim. Review the security and regulatory launch gates
+  before proposing any public investment functionality.
