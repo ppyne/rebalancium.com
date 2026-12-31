@@ -4,7 +4,9 @@
 
 Status: proposed research roadmap, not a live investment product, guaranteed
 return, public offer, custody service or delegated execution service.
-The current observatory and backtester remain research tools.
+The current observatory and backtester remain research tools. Version 0.33.0
+implements a separate [local ERC-4626 accounting prototype](contracts/README.md)
+with idle assets only; no lending adapters, actual yield, or public deployment.
 
 ## Investment thesis
 
@@ -139,5 +141,6 @@ underperform the passive treasury or lose capital.
    regulatory exemption. Do not activate public investment functionality
    before satisfying the applicable gates.
 
-The exact contract design, legal classification, underlying markets, initial
-weights, jurisdiction and commercial terms remain undecided.
+The lending adapter design, liquidity and allocation controls, production
+contract design, legal classification, underlying markets, initial weights,
+jurisdiction and commercial terms remain undecided.

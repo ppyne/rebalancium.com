@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.32.0 (dashboard; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.33.0 (contracts; dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -35,6 +35,12 @@ research, not an available investment product, offer or live execution
 service. The existing personal rUSDC bookkeeping token is not this future
 asset-backed share, even though both use the same symbol. Distinguish the
 contracts by chain ID and address, never by symbol alone.
+
+The first experimental [rUSDC ERC-4626 accounting vault](contracts/README.md)
+is implemented in `contracts/RUSDCVault.sol` for local testing only. It holds
+idle underlying assets; no lending adapters, actual yield, or public chain
+deployment are included. The existing bookkeeping token and dashboard remain
+unchanged.
 
 ## Build and test
 

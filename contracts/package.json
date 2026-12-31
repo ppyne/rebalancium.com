@@ -1,0 +1,17 @@
+{
+  "name": "rebalancium-contracts",
+  "version": "0.33.0",
+  "private": true,
+  "license": "BSD-3-Clause",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node test-rusdc.cjs && node --test test-rusdc-vault.cjs",
+    "test:vault": "node --test test-rusdc-vault.cjs"
+  },
+  "devDependencies": {
+    "@openzeppelin/contracts": "5.4.0",
+    "ethers": "6.18.0",
+    "ganache": "7.9.2",
+    "solc": "0.8.24"
+  }
+}

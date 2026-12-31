@@ -21,3 +21,5 @@ __pycache__/
 /regime-trades.csv
 
 /reports/
+
+/contracts/node_modules/

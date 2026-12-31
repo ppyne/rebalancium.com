@@ -1,7 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.33.0 - 2027-01-01
 
+- Implement an isolated ERC-4626 rUSDC accounting vault with 18-decimal shares,
+  six-decimal underlying asset validation, virtual asset/share accounting and
+  zero-share deposit protection using pinned OpenZeppelin Contracts.
+- Add local EVM coverage for the four vault operations, transfers, permissions,
+  simulated gains and losses, rounding and donation attack scenarios. Preserve
+  the legacy bookkeeping contract and tests unchanged.
+- Document prototype constraints, exact dependencies and reproducible local
+  tests. Assets remain idle; no real lending yield, deployments, strategy
+  adapters or dashboard integration are included.
 - Document the long-term yield-bearing treasury, passive yield benchmark,
   self-directed and bounded automated allocation modes, and launch gates.
 - Preserve the distinction between hypothetical asset-backed treasury shares
