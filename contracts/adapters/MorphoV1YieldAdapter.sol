@@ -37,11 +37,11 @@ contract MorphoV1YieldAdapter is BaseYieldAdapter {
         return IERC20(asset).balanceOf(address(this)) + morpho.convertToAssets(positionShares());
     }
 
-    function _depositCapacity() internal view override returns (uint256) {
+    function _depositCapacity() internal view virtual override returns (uint256) {
         return morpho.maxDeposit(address(this));
     }
 
-    function _liquidAssets() internal view override returns (uint256) {
+    function _liquidAssets() internal view virtual override returns (uint256) {
         uint256 shares = positionShares();
         uint256 cash = IERC20(asset).balanceOf(address(this));
         return cash + Math.min(morpho.maxWithdraw(address(this)), morpho.previewRedeem(shares));

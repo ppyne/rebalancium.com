@@ -1,4 +1,4 @@
-# Rebalancium smart contracts (0.37.0)
+# Rebalancium smart contracts (0.38.0)
 
 **Local research prototype only. No live deployment, lending, actual yield,
 third-party capital or investment offering.** The managed vault aggregates its cash and treasury positions in local and fork tests.
@@ -108,10 +108,11 @@ The independent adapter suite adds 13 deterministic scenarios and two bounded
 fuzz tests (512 runs each). The [Treasury Manager](treasury/README.md) adds 16 deterministic
 scenarios and four bounded fuzz tests. The managed vault adds eight deterministic
 scenarios and two fuzz tests. The Morpho V1 adapter adds seven tests including
-one fuzz test. Overall: 65 tests including eleven fuzz tests (512 runs per test
-by default; 45,056 expanded fuzz cases at 4,096 runs each). A separate,
-opt-in Base fork profile is not included in the offline count; both fork
-scenarios passed at Base block 77975036.
+one fuzz test. The V2 adapter adds eight tests including one fuzz test. Overall: 73 tests
+including twelve fuzz tests (512 runs per test by default; 49,152 expanded
+fuzz cases at 4,096 runs each). A separate opt-in Base fork profile is not
+included in the offline count; all five fork scenarios passed at block
+77975036.
 This is not a full invariant suite, a security audit or an ERC-4626
 conformance certification. Updating dependencies and reviewing native tools
 remain necessary despite removing the npm dependency graph.
@@ -165,7 +166,13 @@ See [VISION.md](../VISION.md), [adapter specification](adapters/README.md),
 [manager specification](treasury/README.md) and [operating runbook](OPERATIONS.md).
 See the [Morpho V1 adapter guide](adapters/MORPHO.md) for the first
 protocol-specific adapter, rounding limits and opt-in fork tests. Morpho V2
-requires its own capacity/gate policy; dynamic optimization comes later. Before real funds, review
+now has a [dedicated V2 adapter](adapters/MORPHO-V2.md) with separate
+capacity/gate/liquidity policy for reviewed Blue routes; dynamic optimization
+comes later. Before real funds, review
 accounting, liquidity, blocked transfers, slippage, adversarial behavior,
 operator governance, emergency exit, monitoring and independent audit.
 The included script deploys mocks only to disposable local Anvil.
+
+Morpho V2 uses conservative independent capacity and liquidity calculations
+rather than its zero ERC-4626 max functions. See the [V2 adapter specification](adapters/MORPHO-V2.md)
+and [fork operations](OPERATIONS.md#base-v2-fork-research-0380).

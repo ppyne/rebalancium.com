@@ -21,8 +21,10 @@ accounting vault stays idle-only. The [local operating runbook](contracts/OPERAT
 includes a reproducible Anvil deployment. Version 0.37.0 adds the first protocol-specific adapter for MetaMorpho V1/V1.1,
 with real share valuation, conservative max quotes and bounded operator
 rounding adjustments (strict regular exits unchanged). A separate Base
-fork test profile is included. V2-specific capacity and gates, general
-slippage, production governance and audit remain open.
+fork test profile is included. Version 0.38.0 adds a dedicated V2 adapter
+for reviewed Blue liquidity routes, independent cap/gate/liquidity checks
+and combined Prime Instant/High Yield Instant Base fork validation. General
+slippage, unsupported V2 route types, production governance and audit remain open.
 
 ## Investment thesis
 

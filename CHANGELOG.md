@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.38.0 - 2027-01-01
+
+- Add a dedicated Morpho Vault V2 yield adapter for reviewed Blue market
+  liquidity routes (or idle-only), independent of zero-valued V2 max views.
+  Check gates, route identity/code hashes, all three cap IDs, relative and
+  absolute limits, accrued allocation and actual exit-market liquidity.
+- Reuse exact external share/token execution and existing bounded operator
+  adjustment. Unreviewed routes stop investment and only idle liquidity is
+  counted; no force-deallocation or arbitrary recipient.
+- Add eight local tests including one fuzz test; all 73 local tests pass
+  at 4,096 runs per fuzz test (49,152 cases). Add three V2 fork tests:
+  Prime Instant, High Yield Instant and both combined in one manager.
+  All five fork tests pass at Base block 77975036, including seven-day
+  accrual measured in a separate transaction with unchanged share counts.
+- Document the new adapter and update deployment/operations. No live
+  deployment or actual funds, no general support for other V2 route types.
+
 ## 0.37.0 - 2027-01-01
 
 - Add a dedicated Morpho V1/V1.1 ERC-4626 adapter with immutable identity,

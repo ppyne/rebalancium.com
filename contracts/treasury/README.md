@@ -1,4 +1,4 @@
-# Fixed-weight Treasury Manager (0.37.0)
+# Fixed-weight Treasury Manager (0.38.0)
 
 **Local/fork research only.** The manager is connected to the managed vault;
 the original accounting vault remains idle-only. No public deployment,
@@ -155,3 +155,7 @@ unchanged other positions and absolute aggregate/position NAV drift are
 checked; `PositionAdjusted` records before/after NAV. Ordinary rebalance and
 holder exits remain exact. See [Morpho documentation](../adapters/MORPHO.md)
 for rounding-related exit limitations and operational procedure.
+
+Version 0.38.0 validates two external Morpho V2 positions in one manager
+on a Base fork. See [V2 adapter](../adapters/MORPHO-V2.md) for capacity,
+liquidity, gate and route boundaries. No new manager privileges are added.

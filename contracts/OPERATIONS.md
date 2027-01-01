@@ -1,4 +1,4 @@
-# Contract deployment and operations (0.37.0)
+# Contract deployment and operations (0.38.0)
 
 **Local research only.** This runbook deploys mock contracts on a disposable
 Anvil chain. No real USDC, live RPC, wallet keys, real protocol adapters or
@@ -16,6 +16,7 @@ account is public and must never be funded on a real network.
 | `TreasuryManager` | `(asset, managedVault)` | Fixed allocation registry, idle liquidity and NAV; only vault may mutate |
 | `IYieldAdapter` | none | Interface, not deployable |
 | `BaseYieldAdapter` | `(asset, manager)` | Abstract exact-transfer adapter, not deployable |
+| `MorphoV2YieldAdapter` | `(asset, manager, vaultV2, reviewedAdapter)` | Fork-only V2 with reviewed Blue liquidity route |
 | `MorphoV1YieldAdapter` | `(asset, manager, externalVault)` | Fork-only concrete ERC-4626 V1/V1.1 adapter; not part of local mock demo |
 | `MockYieldAdapter` | `(asset, manager)` | Test position; deploy three instances; deployer is simulator |
 | `src/Contracts.sol` | none | Import-only compilation entry point, not deployable |
@@ -286,3 +287,67 @@ a fee or guaranteed execution. Standard rebalances and holder exits retain
 exact-NAV checks and can revert when using a rounding external position.
 Pre-position idle cash for exits. For full specification and V2 limits see
 [the Morpho adapter guide](adapters/MORPHO.md).
+
+## Base V2 fork research (0.38.0)
+
+The separate fork profile now exercises Prime Instant V2 and High Yield
+Instant V2 independently and together in one managed vault. No real funds,
+wallet keys or broadcast. For the reproducible reference block:
+
+```sh
+make test-contracts
+forge test --root contracts --offline --fuzz-runs 4096
+export BASE_RPC=https://mainnet.base.org
+export BASE_BLOCK=77975036
+FOUNDRY_PROFILE=fork forge test --root contracts --offline \
+  --fork-url "$BASE_RPC" --fork-block-number "$BASE_BLOCK" -vv
+# V2 only:
+FOUNDRY_PROFILE=fork forge test --root contracts --offline \
+  --fork-url "$BASE_RPC" --fork-block-number "$BASE_BLOCK" \
+  --match-contract 'MorphoV2.*ForkTest' -vv
+```
+
+All five fork tests passed at that block with Foundry 1.7.1. Use an archive
+RPC if the public provider cannot serve it. A more recent block can change
+curator configuration and test results. Never broadcast to BASE_RPC. The
+test credits synthetic USDC only on the fork; a separate test transaction
+advances time seven days after initial deposit. This is not a forecast.
+
+### V2 manual deployment/configuration on an isolated local fork
+
+Use the loopback RPC wrappers from the earlier manual procedure. Deploy the
+managed vault and manager, then
+`adapters/MorphoV2YieldAdapter.sol:MorphoV2YieldAdapter` with constructor
+arguments `(asset, manager, externalVaultV2, reviewedLiquidityAdapter)`.
+The fourth argument is the **current external liquidity adapter**, not our
+manager and not the external V2 vault. For the two reference pairs see
+[the V2 adapter specification](adapters/MORPHO-V2.md). Inspect the exact
+route and code at the reference block; decide explicitly whether it is
+supported before setting allocations. Do not copy fixture addresses onto
+a public deployment.
+
+```sh
+# V2 is the external vault; ROUTE is its reviewed current Blue adapter.
+call "$V2" 'liquidityAdapter()(address)'
+call "$V2" 'liquidityData()(bytes)'
+call "$V2" 'asset()(address)'
+# A is the newly deployed Rebalancium adapter.
+call "$A" 'v2()(address)'
+call "$A" 'reviewedLiquidityAdapter()(address)'
+call "$A" 'blue()(address)'
+call "$A" 'asset()(address)'
+call "$A" 'vault()(address)'
+call "$A" 'positionShares()(uint256)'
+call "$A" 'maxDeposit()(uint256)'
+call "$A" 'maxWithdraw()(uint256)'
+call "$A" 'totalAssets()(uint256)'
+```
+
+Configure it as a new empty registry entry through `configureTreasury`
+and fund manager cash as above. Use `adjustTreasuryPosition` for explicitly
+bounded rounding (at most two raw USDC units) if ordinary strict rebalance
+would revert. For a normal holder exit, first ensure cash is positioned in
+the vault. The V2 route/cap/gate calculation does not allow arbitrary
+adapters or force deallocation. Treat changed/unavailable routes, unexpected
+gates, valuation failures and insufficient liquid backing as incident
+conditions; pause new investment and recall available idle liquidity.

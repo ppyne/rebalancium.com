@@ -46,3 +46,7 @@
   profile read-only to the RPC, with synthetic local balances and no broadcast.
   Preserve strict ordinary NAV checks; explicit operator rounding adjustments
   are bounded to two raw units per call and report actual NAV.
+
+- For V2, allow only independently verified Blue liquidity routes or idle-only;
+  use cap IDs, gate checks and actual exit-market liquidity. Do not guess
+  capacity or force-deallocate. Test V2 accrual across separate transactions.

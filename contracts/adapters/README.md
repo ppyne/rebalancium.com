@@ -1,4 +1,4 @@
-# Yield adapter interface (0.37.0)
+# Yield adapter interface (0.38.0)
 
 **Local research only.** The mock adapters can now be registered with the
 [Treasury Manager](../treasury/README.md) bound to the managed vault.
@@ -110,4 +110,6 @@ not an independent audit or a complete invariant suite.
 
 See [Morpho V1/V1.1](MORPHO.md) for the first concrete protocol adapter,
 explicit rounding adjustment and fork profile. Morpho Vault V2 cannot use
-the standard ERC-4626 max functions; do not register V2 with this V1 adapter.
+the standard ERC-4626 max functions; do not register V2 with the V1 adapter.
+The [separate Morpho V2 adapter](MORPHO-V2.md) uses reviewed Blue route
+capacity, gates and liquidity; tested with both Steakhouse V2 fixtures.

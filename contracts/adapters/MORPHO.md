@@ -67,8 +67,8 @@ the true resulting NAV is reported, not corrected artificially.
 
 The official Morpho documentation states that V2's four ERC-4626 max
 functions always return zero. V2 requires separate on-chain capacity,
-gates and liquidity-adapter logic; it is deliberately not routed through
-this V1 adapter. Links:
+gates and liquidity-adapter logic; use the [dedicated V2 adapter](MORPHO-V2.md)
+introduced in 0.38.0 rather than the V1 adapter. Links:
 - [Morpho deposit and withdrawal documentation](https://docs.morpho.org/developers/earn/tutorials/assets-flow/)
 - [Morpho vault mechanics](https://docs.morpho.org/developers/earn/concepts/vault-mechanics/)
 - [Steakhouse Prime USDC V1 on Base](https://app.morpho.org/base/vault/0xBEEFE94c8aD530842bfE7d8B397938fFc1cb83b2/steakhouse-prime-usdc)

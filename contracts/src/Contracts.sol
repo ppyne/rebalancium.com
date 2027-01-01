@@ -10,3 +10,5 @@ import {TreasuryManager} from "../treasury/TreasuryManager.sol";
 import {ManagedRUSDCVault} from "../ManagedRUSDCVault.sol";
 
 import {MorphoV1YieldAdapter} from "../adapters/MorphoV1YieldAdapter.sol";
+
+import {MorphoV2YieldAdapter} from "../adapters/MorphoV2YieldAdapter.sol";
