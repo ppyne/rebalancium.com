@@ -30,3 +30,8 @@
   arbitrary withdrawal recipient. Distinguish reported NAV from liquidity;
   failed valuations are errors, never zero balances. Use mocks only until
   concrete integrations and treasury-level controls are reviewed.
+
+- The standalone treasury manager uses fixed capped basis-point weights,
+  explicitly approved adapter identities, an idle target and exact local
+  conservation checks. Do not connect real funds or relax NAV/transfer checks
+  without reviewing integrated redemption liquidity and protocol-specific risk.

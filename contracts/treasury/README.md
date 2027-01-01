@@ -1,0 +1,139 @@
+# Fixed-weight Treasury Manager (0.35.0)
+
+**Local research prototype only.** `TreasuryManager.sol` is independent of
+`RUSDCVault.sol`; the existing ERC-4626 accounting vault has no manager link
+and still holds idle assets. No real protocol, deployment, share issuance,
+public investment product, oracle-driven signals or automated keeper is
+implemented here. The test controller is a deliberately unrestricted harness,
+not a production vault. Use mock tokens and positions only.
+
+## Identity and authority
+
+The manager is bound at construction to an ERC-20 asset and an already
+deployed vault/controller contract. Its identity checks are structural, not
+an authentication of native USDC or trusted source code. Each registered
+adapter must identify exactly that asset and the manager as its controller.
+The vault alone may fund, configure, rebalance and recover idle assets; there
+is no owner EOA, arbitrary recipient, arbitrary call, proxy or rescue route.
+A future vault must explicitly authorize these operations and enforce
+shareholder accounting, execution and emergency policies. Adapter
+implementations and controller code must be reviewed/authenticated before
+any real funds are used.
+
+## Configuration
+
+`configure(Allocation[] next, uint16 idleBps)` explicitly replaces the
+allowlist and fixed targets. Each `Allocation` contains an adapter reference,
+a weight in basis points (10,000 = 100%) and an absolute cap in raw underlying
+units. With intended native USDC, one USDC is 1,000,000 raw units.
+
+- Adapter weights and idle weight must sum to exactly 10,000.
+- At most eight adapters are allowed to bound on-chain loops. Duplicate
+  adapters, incorrect asset/controller identities and invalid contracts revert.
+- A newly registered adapter must be empty. Pre-funded positions require a
+  separately designed migration; they cannot be silently incorporated.
+- A funded adapter cannot be removed. Set its weight to zero, rebalance as
+  liquidity permits and remove it only once its reported NAV is zero.
+- A cap of zero disallows new investment and sets the effective target to
+  zero. Lowering a cap does not guarantee immediate exit if assets are locked.
+- Configuration has a monotonically increasing nonce and events listing the
+  configured identities, weights, caps and idle target. Failed quotes revert
+  configuration rather than hiding a position.
+
+Initial state: no positions, 100% idle. `fund(assets)` pulls an exact amount
+from the vault using its allowance; it does not allocate or mint shares.
+`returnIdle(assets)` transfers exactly available idle cash back to the same
+vault, even when a position quote fails. It never forces a protocol exit or
+authorizes share redemption. This explicit recovery may reduce cash below
+its configured target; the next rebalance attempts restoration.
+
+## Accounting and targets
+
+The manager's NAV is:
+
+```
+T = underlying.balanceOf(manager) + sum(adapter.totalAssets())
+idleTarget = ceil(T * idleWeightBps / 10_000)
+target[i] = min(floor(T * weightBps[i] / 10_000), cap[i])
+```
+
+All arithmetic is in raw integer units. Each distinct position is counted
+once; do not also count the tokens it holds through its adapter. Caps may
+leave idle cash above the idle target. Rounding dust remains idle. A
+`snapshot()` gives total, idle, idle target, current positions and effective
+targets in configured order. It and `totalAssets()` reject transient reads
+during manager mutations. Unavailable valuations propagate errors; no
+fabricated zero NAV or stale cached balance is substituted. Reported values
+are not price oracles and do not guarantee redemption liquidity.
+
+## Rebalancing
+
+Only the bound vault may invoke `rebalance()`; no call is automatic.
+
+1. Take a consistent starting NAV/target snapshot.
+2. For each overweight position, withdraw the lesser of the excess and
+   `maxWithdraw()`. Known illiquidity may prevent reaching a target.
+3. Calculate available cash = max(0, idle cash minus the rounded-up idle
+   target). For each underweight position, demand is the lesser of the deficit
+   and `maxDeposit()`.
+4. If cash covers all feasible demands, satisfy them. Otherwise distribute
+   cash pro rata to those demands using floor rounding. This avoids giving
+   the first position priority simply because of registry order. The sum
+   never consumes the reserved idle amount; if the reserve could not be
+   reached because of locks, do not invest more. Do not redistribute an
+   unavailable target's allocation above other positions' effective targets.
+5. Approve only the exact amount of each deposit and clear allowances after
+   use. Check exact underlying movements and exact per-position NAV changes.
+   Verify overall NAV conservation and expected positions after all operations.
+6. Return withdrawal/deposit totals and `effectiveTargetsMet`; emit a
+   `Rebalanced` event. False means known liquidity/capacity limitations or
+   insufficient idle cash prevented the *capped* targets from being reached.
+   It is not a transaction failure. Excess cash caused by caps is permitted.
+
+Known limits may produce partial reallocation. Unexpected quote errors,
+protocol reverts, transfer discrepancies or NAV changes revert the entire
+call, including earlier adapter movements and allowances. No hidden fees,
+slippage, liquidation discounts or multi-transaction intermediate accounting
+are accepted at this stage. Real protocols may round or vary NAV during calls;
+they require reviewed protocol-specific bounds rather than silently relaxing
+this zero-friction conservation rule. Malicious adapters can falsify their
+own valuation; the manager cannot authenticate an arbitrary position by
+arithmetic alone.
+
+### Local example (illustrative, not investment weights or yield)
+
+With 1,000 mock USDC, 40/30/20% positions and 10% idle, targets are 400/300/200
+USDC and 100 USDC idle. If the first gains 80 and the second loses 30, NAV
+becomes 1,050. New targets are 420/315/210 and idle 105. The manager withdraws
+60 from the first and deposits 45 and 10 in the other positions, retaining
+105 idle and 1,050 total. There is no actual lending in this example.
+
+## Testing
+
+From the repository root with pinned Foundry/OpenZeppelin initialized:
+
+```sh
+make test-contracts
+forge test --root contracts --offline --match-contract TreasuryManagerTest
+forge test --root contracts --offline --fuzz-runs 4096
+```
+
+Tests exercise initial and changed weights, exact transfer/allowance checks,
+cap constraints, rounding, authorization, registry safety, gains/losses,
+partial and complete illiquidity, unavailable valuation, unexpected NAV,
+rollback after earlier successful operations, transient read protection,
+complete loss and repeated rebalances. Four bounded fuzz tests verify
+conservation and allocation behavior under varying weights, caps, gains,
+losses and liquidity, with 512 runs each by default. These are engineering
+tests, not an independent audit or a complete invariant suite.
+
+## Next: integrated vault and liquidity policy
+
+Design the ERC-4626-to-manager integration explicitly, including combined
+vault idle assets plus manager NAV without double counting, share previews,
+conservative `maxWithdraw` / `maxRedeem`, bounded position liquidation,
+allowance lifecycle, deposits/withdrawals during illiquidity, emergency and
+authorized rebalancing controls, and lifecycle/deployment binding. Then test
+with mocks before introducing individually reviewed real protocol adapters.
+Do not enable real assets or public issuance before the technical and legal
+gates in [VISION.md](../../VISION.md) are met.

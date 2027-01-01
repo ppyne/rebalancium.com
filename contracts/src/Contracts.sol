@@ -6,3 +6,4 @@ import {RUSDC} from "../RUSDC.sol";
 import {RUSDCVault} from "../RUSDCVault.sol";
 import {IYieldAdapter} from "../adapters/IYieldAdapter.sol";
 import {BaseYieldAdapter} from "../adapters/BaseYieldAdapter.sol";
+import {TreasuryManager} from "../treasury/TreasuryManager.sol";

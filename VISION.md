@@ -11,8 +11,11 @@ Version 0.33.1 migrates its local test toolchain to Foundry without changing
 contract behavior. Version 0.34.0 defines the separate
 [yield adapter interface and mock position](contracts/adapters/README.md),
 including exact vault-only transfers, NAV versus available liquidity, and
-failure simulation. The treasury manager and real protocol integrations are
-not yet implemented; the accounting vault remains unchanged.
+failure simulation. Version 0.35.0 implements a separate
+[Treasury Manager](contracts/treasury/README.md) with fixed capped allocations,
+idle targets, liquidity-limited mock rebalancing, and exact NAV conservation.
+The manager is not connected to the existing accounting vault. Integrated
+vault liquidity/redemption policy and real protocol adapters remain open.
 
 ## Investment thesis
 

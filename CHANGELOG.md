@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.35.0 - 2027-01-01
+
+- Add a standalone single-vault Treasury Manager with explicit adapter allowlist,
+  basis-point weights, absolute position caps and a configurable idle target.
+- Rebalance overweight positions first, then allocate feasible deficits pro rata
+  when cash is scarce. Report unmet effective targets; retain rounding dust and
+  unused capped cash; fail atomically on unexpected errors or NAV discrepancies.
+- Restrict configuration, funding, rebalance and idle recovery to the bound
+  controller. Exact temporary approvals, NAV accounting and registry safeguards.
+- Add 20 local manager tests, including four bounded reproducible fuzz tests.
+  All 48 tests passed in an expanded 4,096-run-per-fuzz-test suite.
+- Keep the existing accounting vault, legacy token, mocks and adapter contracts
+  unchanged. No integration with live assets, external protocols or real execution.
+
 ## 0.34.0 - 2027-01-01
 
 - Add a separate single-vault, single-asset yield adapter interface and abstract

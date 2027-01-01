@@ -1,4 +1,4 @@
-# Rebalancium rUSDC accounting vault (0.34.0)
+# Rebalancium rUSDC accounting vault (0.35.0)
 
 **Local research prototype only. No live deployment, lending, actual yield,
 third-party capital or investment offering.** The current contract only holds
@@ -106,7 +106,9 @@ permissions, events, all four ERC-4626 operations, transfers, gains, losses,
 rounding and donation attacks. Two additional bounded fuzz tests verify
 conservation of assets and share accounting (512 runs per test, fixed seed).
 The independent adapter suite adds 13 deterministic scenarios and two bounded
-fuzz tests (512 runs each). Overall: 28 tests including four fuzz tests.
+fuzz tests (512 runs each). The separate [Treasury Manager](treasury/README.md) adds 16 deterministic
+scenarios and four bounded fuzz tests. Overall: 48 tests including eight fuzz
+tests (512 runs per test by default).
 This is not a full invariant suite, a security audit or an ERC-4626
 conformance certification. Updating dependencies and reviewing native tools
 remain necessary despite removing the npm dependency graph.
@@ -114,9 +116,10 @@ remain necessary despite removing the npm dependency graph.
 ## Next steps / launch gates
 
 See [VISION.md](../VISION.md). The separate adapter interface, base and mock
-position are implemented for local tests only; the next phase is a treasury
-manager with fixed configurable allocation targets and mock position integration,
-followed by verified protocol-specific adapters; only later dynamic optimization.
+position and fixed-weight [Treasury Manager](treasury/README.md) are implemented
+for local tests only, disconnected from the accounting vault. The next phase is
+integrated vault liquidity and redemption policy, followed by verified protocol-
+specific adapters; only later dynamic optimization.
 Before any real
 funds, review accounting, liquidity, blocked transfers, slippage, adversarial
 behavior, position caps, emergency exit, monitoring and independent audit.

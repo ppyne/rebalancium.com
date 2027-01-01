@@ -73,14 +73,15 @@ liquidity 30. A request to withdraw 31 USDC reverts without moving funds. An
 exact withdrawal of 30 USDC leaves NAV 80 and liquidity zero. This is a local
 simulation of a lending position, not an actual yield or guarantee.
 
-## Next: treasury manager
+## Treasury manager and next integration phase
 
-The later manager must register only explicitly approved, isolated positions
-and count idle underlying plus adapter NAV once, never both an adapter's
-reported NAV and its underlying token balances. It must handle stale or failed
-quotes, available liquidity, position caps, bounded approvals, emergency exit,
-execution slippage, rounding and per-operation limits. Fixed configurable
-weights come before dynamic optimization. Protocol-specific adapters will
+The standalone [Treasury Manager](../treasury/README.md) introduced in 0.35.0
+registers explicitly approved mock positions, counts idle cash plus each NAV
+once, and uses fixed configurable capped weights with liquidity-limited
+rebalancing and exact NAV checks. It is not connected to the accounting vault.
+Integrated liquidity/redemption, emergency exit, bounded execution slippage
+and real protocol controls remain to be designed. Fixed configurable weights
+come before dynamic optimization. Protocol-specific adapters will
 need their own failure, rounding, authorization and liquidity tests; positive
 NAV does not imply immediate redemption liquidity. No real assets or public
 issuance until the relevant security and legal launch gates in
