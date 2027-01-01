@@ -55,3 +55,8 @@
   verify reserve and aToken identity, borrowing bits, disable supplied
   collateral, respect physical/virtual liquidity and accrued supply caps.
   No assumption that aToken/pool proxies are immutable implementations.
+
+- Spark Savings V1 sUSDC is a synchronous PSM-backed vault, not SparkLend
+  or asynchronous Spark Prime/V2. Verify proxy implementation, PSM and rate
+  provider; use preview-bounded overloads and actual share NAV. Treat PSM
+  inventory/withdrawal capacity separately from NAV; no direct USDS custody.

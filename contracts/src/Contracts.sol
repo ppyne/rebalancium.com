@@ -14,3 +14,5 @@ import {MorphoV1YieldAdapter} from "../adapters/MorphoV1YieldAdapter.sol";
 import {MorphoV2YieldAdapter} from "../adapters/MorphoV2YieldAdapter.sol";
 
 import {AaveV3YieldAdapter} from "../adapters/AaveV3YieldAdapter.sol";
+
+import {SparkYieldAdapter} from "../adapters/SparkYieldAdapter.sol";

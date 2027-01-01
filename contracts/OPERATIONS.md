@@ -1,4 +1,4 @@
-# Contract deployment and operations (0.39.0)
+# Contract deployment and operations (0.40.0)
 
 **Local research only.** This runbook deploys mock contracts on a disposable
 Anvil chain. No real USDC, live RPC, wallet keys, real protocol adapters or
@@ -16,6 +16,7 @@ account is public and must never be funded on a real network.
 | `TreasuryManager` | `(asset, managedVault)` | Fixed allocation registry, idle liquidity and NAV; only vault may mutate |
 | `IYieldAdapter` | none | Interface, not deployable |
 | `BaseYieldAdapter` | `(asset, manager)` | Abstract exact-transfer adapter, not deployable |
+| `SparkYieldAdapter` | `(asset, manager, sUSDC)` | Fork-only Spark V1 synchronous USDC savings adapter |
 | `AaveV3YieldAdapter` | `(asset, manager, pool, aToken)` | Fork-only Aave V3 Origin supply adapter, no borrowing |
 | `MorphoV2YieldAdapter` | `(asset, manager, vaultV2, reviewedAdapter)` | Fork-only V2 with reviewed Blue liquidity route |
 | `MorphoV1YieldAdapter` | `(asset, manager, externalVault)` | Fork-only concrete ERC-4626 V1/V1.1 adapter; not part of local mock demo |
@@ -422,3 +423,53 @@ PositionAdjusted and the usual share events. Review status changes, caps,
 liquidity, implementation upgrades, index/accounting discrepancies, governance
 and reserve health before any future live integration. No production action
 or investment advice is implied by these instructions.
+
+## Base Spark fork research (0.40.0)
+
+See the [Spark adapter specification](adapters/SPARK.md) for verified fixture
+addresses, interface and risk assumptions. Run only on a disposable fork:
+
+```sh
+make test-contracts
+forge test --root contracts --offline --fuzz-runs 4096
+export BASE_RPC=https://mainnet.base.org
+export BASE_BLOCK=77975036
+FOUNDRY_PROFILE=fork forge test --root contracts --offline \
+  --fork-url "$BASE_RPC" --fork-block-number "$BASE_BLOCK" -vv
+# Spark-only and combined Spark/Aave/Morpho test suites:
+FOUNDRY_PROFILE=fork forge test --root contracts --offline \
+  --fork-url "$BASE_RPC" --fork-block-number "$BASE_BLOCK" \
+  --match-path 'fork-test/SparkFork.t.sol' -vv
+```
+
+The public RPC is read-only. The tests create USDC locally; no real funding,
+keys or broadcasts. For a manually configured disposable Anvil fork, follow
+the V1 procedure above with the Spark constructor:
+`adapters/SparkYieldAdapter.sol:SparkYieldAdapter`
+and arguments `(USDC, MANAGER, SUSDC)`. Check chain and proxy identity
+before local deployment; never broadcast to the public RPC.
+Use the fork's local RPC for subsequent calls:
+
+```sh
+SUSDC=0x3128a0F7f0ea68E7B7c9B00AFa7E41045828e858
+# S is the locally deployed SparkYieldAdapter address; RPC is local.
+cast call --rpc-url "$RPC" "$S" 'spark()(address)'
+cast call --rpc-url "$RPC" "$S" 'asset()(address)'
+cast call --rpc-url "$RPC" "$S" 'vault()(address)'
+cast call --rpc-url "$RPC" "$S" 'positionShares()(uint256)'
+cast call --rpc-url "$RPC" "$S" 'totalAssets()(uint256)'
+cast call --rpc-url "$RPC" "$S" 'maxDeposit()(uint256)'
+cast call --rpc-url "$RPC" "$S" 'maxWithdraw()(uint256)'
+cast call --rpc-url "$RPC" "$SUSDC" 'psm()(address)'
+cast call --rpc-url "$RPC" "$SUSDC" 'rateProvider()(address)'
+```
+
+Use the managed vault to register the empty adapter, set weight/cap and
+fund manager. The combined fixture uses 30% target per protocol and 10%
+manager cash target, with 29 USDC invested each from synthetic 100 USDC
+to leave target headroom for rounding. This is only a test configuration,
+not an allocation recommendation. Check the quotes before adjusting;
+`adjustTreasuryPosition` may tolerate at most two raw USDC units.
+Recall liquidity to manager idle before `recoverTreasuryIdle` and an exact
+holder exit. Check SparkDeposited/SparkWithdrawn, PositionAdjusted,
+allowances and aggregate NAV. No automatic keeper or production deployment.

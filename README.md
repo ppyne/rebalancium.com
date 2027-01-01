@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.39.0 (contracts; dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.40.0 (contracts; dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -48,6 +48,9 @@ liquidity routes, independent cap/gate/liquidity calculations and combined
 Prime/High Yield fork tests. Version 0.39.0 adds the
 [Aave V3 supply-only adapter](contracts/adapters/AAVE-V3.md), including index-aware
 capacity, physical and virtual liquidity, and combined Aave/Morpho fork tests.
+Version 0.40.0 adds the [Spark sUSDC adapter](contracts/adapters/SPARK.md)
+with PSM-limited liquidity, bounded share execution and a combined
+Spark/Aave/Morpho V2 Base fork test.
 The [deployment and operations runbook](contracts/OPERATIONS.md) includes
 a reproducible local Anvil demo. No actual yield or public-chain deployment
 is included; the existing bookkeeping token and dashboard remain unchanged.

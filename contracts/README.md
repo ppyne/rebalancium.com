@@ -1,4 +1,4 @@
-# Rebalancium smart contracts (0.39.0)
+# Rebalancium smart contracts (0.40.0)
 
 **Local research prototype only. No live deployment, lending, actual yield,
 third-party capital or investment offering.** The managed vault aggregates its cash and treasury positions in local and fork tests.
@@ -108,10 +108,10 @@ The independent adapter suite adds 13 deterministic scenarios and two bounded
 fuzz tests (512 runs each). The [Treasury Manager](treasury/README.md) adds 16 deterministic
 scenarios and four bounded fuzz tests. The managed vault adds eight deterministic
 scenarios and two fuzz tests. The Morpho V1 adapter adds seven tests including
-one fuzz test. The V2 adapter adds eight tests including one fuzz test. The Aave adapter adds eleven tests including two fuzz tests. Overall: 84 tests
-including fourteen fuzz tests (512 runs per test by default; 57,344 expanded
+one fuzz test. The V2 adapter adds eight tests including one fuzz test. The Aave adapter adds eleven tests including two fuzz tests. The Spark adapter adds seven tests including one fuzz test. Overall: 91 tests
+including fifteen fuzz tests (512 runs per test by default; 61,440 expanded
 fuzz cases at 4,096 runs each). A separate opt-in Base fork profile is not
-included in the offline count; all seven fork scenarios passed at block
+included in the offline count; all nine fork scenarios passed at block
 77975036.
 This is not a full invariant suite, a security audit or an ERC-4626
 conformance certification. Updating dependencies and reviewing native tools
@@ -180,3 +180,7 @@ and [fork operations](OPERATIONS.md#base-v2-fork-research-0380).
 The [Aave V3 adapter](adapters/AAVE-V3.md) supplies USDC without borrowing or
 leverage and values actual indexed aToken balances, not ERC-4626 conversions.
 It is tested alone and simultaneously with Morpho V2 on the Base fork.
+
+The [Spark sUSDC adapter](adapters/SPARK.md) adds synchronous savings vault
+shares and PSM-limited liquidity. Spark alone and three-protocol combined
+NAV/exit are validated on the same Base fixture. No new manager privileges.

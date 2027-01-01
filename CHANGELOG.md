@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.40.0 - 2027-01-01
+
+- Add synchronous Spark Savings V1 sUSDC yield adapter with actual share
+  NAV, PSM-inventory capacity/liquidity and preview-bounded deposit/withdraw
+  overloads, exact asset/share movement and zero residual approval.
+- Preserve the manager and vault accounting/rounding policy. Add seven local
+  tests including one fuzz test: 91 tests passed, including 61,440 fuzz cases
+  at 4,096 runs per fuzz test. All nine Base fork tests pass at block
+  77975036, including standalone Spark and combined Spark/Aave/Morpho V2
+  accrual and exact holder exit. Document verified fixture and operator
+  procedure. No real funds or live deployment.
+
 ## 0.39.0 - 2027-01-01
 
 - Add Aave V3 Origin supply-only yield adapter for a reviewed six-decimal

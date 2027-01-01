@@ -25,7 +25,8 @@ fork test profile is included. Version 0.38.0 adds a dedicated V2 adapter
 for reviewed Blue liquidity routes, independent cap/gate/liquidity checks
 and combined Prime Instant/High Yield Instant Base fork validation. Version
 0.39.0 adds Aave V3 Origin supply-only integration and combined Aave/Morpho
-NAV verification on a Base fork. General
+NAV verification on a Base fork. Version 0.40.0 adds Spark Savings V1 sUSDC
+and verifies aggregate NAV across Spark, Aave and Morpho V2. General
 slippage, unsupported V2 route types, production governance and audit remain open.
 
 ## Investment thesis

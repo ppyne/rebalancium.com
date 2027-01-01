@@ -1,4 +1,4 @@
-# Fixed-weight Treasury Manager (0.39.0)
+# Fixed-weight Treasury Manager (0.40.0)
 
 **Local/fork research only.** The manager is connected to the managed vault;
 the original accounting vault remains idle-only. No public deployment,
@@ -163,3 +163,8 @@ liquidity, gate and route boundaries. No new manager privileges are added.
 Version 0.39.0 verifies a mixed Aave and Morpho V2 treasury on a Base fork,
 without new manager privileges. The [Aave V3 adapter](../adapters/AAVE-V3.md)
 uses actual indexed balances and the existing explicit rounding adjustment.
+
+Version 0.40.0 validates simultaneous Spark, Aave and Morpho V2 positions
+with an exact aggregate NAV and holder withdrawal on a Base fork. See the
+[Spark guide](../adapters/SPARK.md). No new manager authority or accounting
+changes; allow target headroom for raw-unit rounding during allocation.

@@ -1,4 +1,4 @@
-# Yield adapter interface (0.39.0)
+# Yield adapter interface (0.40.0)
 
 **Local research only.** The mock adapters can now be registered with the
 [Treasury Manager](../treasury/README.md) bound to the managed vault.
@@ -117,3 +117,8 @@ capacity, gates and liquidity; tested with both Steakhouse V2 fixtures.
 [Aave V3](AAVE-V3.md) uses actual rebasing aToken balances rather than vault
 shares. It adds supply-only integration with reserve/cap and real plus
 virtual-liquidity controls; no borrowing, collateral strategy or rewards.
+
+[Spark Savings V1 sUSDC](SPARK.md) uses actual ERC-4626 share balances and
+protocol conversion quotes, PSM-limited capacity and liquidity, and
+preview-bounded Spark overloads. No direct sUSDS custody or asynchronous
+Spark Prime/V2 integration.
