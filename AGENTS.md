@@ -21,3 +21,7 @@
   allocation weights first. Dynamic optimization is a later research phase.
   The legacy rUSDC and planned vault shares must be distinguished by chain
   ID and contract address, not ticker; never reinterpret the legacy balance.
+
+- Use Foundry Forge for Solidity tests (`make test-contracts`); no npm-based
+  contract test stack. Keep the native compiler and OpenZeppelin dependency
+  pinned, preserve offline tests and never broadcast from test workflows.

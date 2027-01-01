@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.33.0 (contracts; dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.33.1 (contracts; dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -2503,12 +2503,15 @@ an Aave Web3 Icons USDC badge (MIT notice in `licenses/aave-web3-icons-MIT.txt`)
 The icon can be published as token metadata where supported; ERC-20 does not
 standardize on-chain icons.
 
-Optional isolated EVM smoke test (not required by the Python/C++ toolchain):
+Optional isolated Solidity tests (not required by the Python/C++ toolchain).
+Install [Foundry](https://getfoundry.sh/) (tested with Forge 1.7.1), then:
 
 ```sh
-npm install --prefix /tmp/rusdc-tools --no-audit --no-fund solc@0.8.24 ethers@6.18.0 ganache@7.9.2
-NODE_PATH=/tmp/rusdc-tools/node_modules node contracts/test-rusdc.cjs
+git submodule update --init contracts/lib/openzeppelin-contracts
+make test-contracts
 ```
 
-This test deploys only on a temporary local chain with ephemeral test accounts.
-It is not a third-party security audit.
+The test suite uses Forge's local EVM, a pinned OpenZeppelin Git submodule,
+and native Solidity 0.8.24. No npm dependencies, external RPC or real
+transactions are needed. See [contract testing](contracts/README.md).
+Tests do not replace a third-party security audit.

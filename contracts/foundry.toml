@@ -1,0 +1,16 @@
+[profile.default]
+src = "src"
+test = "test"
+libs = ["lib"]
+out = "out"
+cache_path = "cache"
+remappings = ["@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/"]
+solc_version = "0.8.24"
+auto_detect_solc = false
+optimizer = false
+evm_version = "paris"
+ffi = false
+
+[profile.default.fuzz]
+runs = 512
+seed = "0x726562616c616e6369756d"

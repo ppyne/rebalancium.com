@@ -7,6 +7,8 @@ return, public offer, custody service or delegated execution service.
 The current observatory and backtester remain research tools. Version 0.33.0
 implements a separate [local ERC-4626 accounting prototype](contracts/README.md)
 with idle assets only; no lending adapters, actual yield, or public deployment.
+Version 0.33.1 migrates its local test toolchain to Foundry without changing
+contract behavior.
 
 ## Investment thesis
 

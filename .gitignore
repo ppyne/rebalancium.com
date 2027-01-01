@@ -23,3 +23,6 @@ __pycache__/
 /reports/
 
 /contracts/node_modules/
+/contracts/out/
+/contracts/cache/
+/contracts/broadcast/

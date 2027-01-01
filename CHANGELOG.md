@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.33.1 - 2027-01-01
+
+- Replace the abandoned Ganache-based npm contract test stack with Foundry Forge
+  and native Solidity 0.8.24; remove Ganache, solc-js, ethers.js and npm manifests
+  from the contract workflow.
+- Pin OpenZeppelin Contracts 5.4.0 by Git submodule commit; retain both smart
+  contracts and the mock unchanged at their original paths.
+- Port every prior test scenario to Solidity; add two bounded, reproducible
+  conservation fuzz tests (512 runs each). Provide an isolated Make target.
+- No changes to the simulator, dashboard, custody, deployment or yield strategy.
+
 ## 0.33.0 - 2027-01-01
 
 - Implement an isolated ERC-4626 rUSDC accounting vault with 18-decimal shares,
