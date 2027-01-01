@@ -1,4 +1,4 @@
-# Contract deployment and operations (0.40.0)
+# Contract deployment and operations (0.41.0)
 
 **Local research only.** This runbook deploys mock contracts on a disposable
 Anvil chain. No real USDC, live RPC, wallet keys, real protocol adapters or
@@ -16,6 +16,7 @@ account is public and must never be funded on a real network.
 | `TreasuryManager` | `(asset, managedVault)` | Fixed allocation registry, idle liquidity and NAV; only vault may mutate |
 | `IYieldAdapter` | none | Interface, not deployable |
 | `BaseYieldAdapter` | `(asset, manager)` | Abstract exact-transfer adapter, not deployable |
+| `CompoundV3YieldAdapter` | `(asset, manager, comet)` | Fork-only Comet base-USDC supply adapter; no borrowing |
 | `SparkYieldAdapter` | `(asset, manager, sUSDC)` | Fork-only Spark V1 synchronous USDC savings adapter |
 | `AaveV3YieldAdapter` | `(asset, manager, pool, aToken)` | Fork-only Aave V3 Origin supply adapter, no borrowing |
 | `MorphoV2YieldAdapter` | `(asset, manager, vaultV2, reviewedAdapter)` | Fork-only V2 with reviewed Blue liquidity route |
@@ -473,3 +474,59 @@ not an allocation recommendation. Check the quotes before adjusting;
 Recall liquidity to manager idle before `recoverTreasuryIdle` and an exact
 holder exit. Check SparkDeposited/SparkWithdrawn, PositionAdjusted,
 allowances and aggregate NAV. No automatic keeper or production deployment.
+
+## Base Compound V3 fork research (0.41.0)
+
+See the [Compound adapter specification](adapters/COMPOUND-V3.md) for
+verified fixture addresses, interface, debt guards and risk assumptions.
+Run only on a disposable fork:
+
+```sh
+make test-contracts
+forge test --root contracts --offline --fuzz-runs 4096
+export BASE_RPC=https://mainnet.base.org
+export BASE_BLOCK=77975036
+FOUNDRY_PROFILE=fork forge test --root contracts --offline \
+  --fork-url "$BASE_RPC" --fork-block-number "$BASE_BLOCK" -vv
+# Compound-only and combined four-protocol tests:
+FOUNDRY_PROFILE=fork forge test --root contracts --offline \
+  --fork-url "$BASE_RPC" --fork-block-number "$BASE_BLOCK" \
+  --match-path 'fork-test/CompoundV3Fork.t.sol' -vv
+```
+
+RPC is read-only. The tests create synthetic local USDC, never broadcast.
+For a manually configured disposable Anvil fork, follow the V1 procedure
+above using `adapters/CompoundV3YieldAdapter.sol:CompoundV3YieldAdapter`
+and arguments `(USDC, MANAGER, COMET)`. Verify base token, chain,
+implementation and extension delegate before deployment. Check the
+locally deployed adapter C via the local RPC:
+
+```sh
+COMET=0xb125E6687d4313864e53df431d5425969c15Eb2F
+cast call --rpc-url "$RPC" "$C" 'comet()(address)'
+cast call --rpc-url "$RPC" "$C" 'asset()(address)'
+cast call --rpc-url "$RPC" "$C" 'vault()(address)'
+cast call --rpc-url "$RPC" "$C" 'positionPrincipal()(uint256)'
+cast call --rpc-url "$RPC" "$C" 'totalAssets()(uint256)'
+cast call --rpc-url "$RPC" "$C" 'maxDeposit()(uint256)'
+cast call --rpc-url "$RPC" "$C" 'maxWithdraw()(uint256)'
+cast call --rpc-url "$RPC" "$COMET" 'baseToken()(address)'
+cast call --rpc-url "$RPC" "$COMET" 'borrowBalanceOf(address)(uint256)' "$C"
+cast call --rpc-url "$RPC" "$COMET" 'userBasic(address)(int104,uint64,uint64,uint16,uint8)' "$C"
+cast call --rpc-url "$RPC" "$COMET" 'isSupplyPaused()(bool)'
+cast call --rpc-url "$RPC" "$COMET" 'isWithdrawPaused()(bool)'
+```
+
+Register the empty adapter via the vault operator, configure weights and
+caps and fund manager. The four-protocol fork fixture uses 22.5% target
+for each protocol and 10% manager cash; each allocation actually invests
+22 USDC from synthetic 100 USDC to allow raw-unit rounding headroom.
+This is a test configuration only. Verify no debt and no negative principal.
+Use the existing explicit adjustment with at most two raw asset units
+of drift where needed. Confirm capacity/target and liquidity before supply
+and exit. Recall liquidity to manager idle before `recoverTreasuryIdle`
+and an exact holder exit. Monitor CompoundSupplied/CompoundWithdrawn,
+PositionAdjusted, residual allowance, NAV and principal; reconcile each
+position. Pause new investment if market configuration or quotes change;
+recall only available liquidity. Never attempt to borrow or add collateral
+to circumvent a liquidity restriction.

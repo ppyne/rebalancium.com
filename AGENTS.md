@@ -60,3 +60,8 @@
   or asynchronous Spark Prime/V2. Verify proxy implementation, PSM and rate
   provider; use preview-bounded overloads and actual share NAV. Treat PSM
   inventory/withdrawal capacity separately from NAV; no direct USDS custody.
+
+- Compound V3 integration is base-USDC supply-only. A Comet base withdrawal
+  can borrow; always enforce the positive claim and check signed principal
+  and debt before/after execution. Respect independent pause flags, actual
+  cash and principal limits; no collateral strategy, delegation or rewards.

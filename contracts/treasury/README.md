@@ -1,4 +1,4 @@
-# Fixed-weight Treasury Manager (0.40.0)
+# Fixed-weight Treasury Manager (0.41.0)
 
 **Local/fork research only.** The manager is connected to the managed vault;
 the original accounting vault remains idle-only. No public deployment,
@@ -168,3 +168,8 @@ Version 0.40.0 validates simultaneous Spark, Aave and Morpho V2 positions
 with an exact aggregate NAV and holder withdrawal on a Base fork. See the
 [Spark guide](../adapters/SPARK.md). No new manager authority or accounting
 changes; allow target headroom for raw-unit rounding during allocation.
+
+Version 0.41.0 validates simultaneous Compound, Spark, Aave and Morpho V2
+positions with aggregate NAV and exact holder withdrawal on a Base fork.
+See the [Compound guide](../adapters/COMPOUND-V3.md). No new manager
+privileges or accounting changes.

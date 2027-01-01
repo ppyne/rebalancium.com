@@ -1,4 +1,4 @@
-# Yield adapter interface (0.40.0)
+# Yield adapter interface (0.41.0)
 
 **Local research only.** The mock adapters can now be registered with the
 [Treasury Manager](../treasury/README.md) bound to the managed vault.
@@ -122,3 +122,7 @@ virtual-liquidity controls; no borrowing, collateral strategy or rewards.
 protocol conversion quotes, PSM-limited capacity and liquidity, and
 preview-bounded Spark overloads. No direct sUSDS custody or asynchronous
 Spark Prime/V2 integration.
+
+[Compound V3 Comet](COMPOUND-V3.md) uses actual accrued base-supply balance,
+not vault shares. Positive signed principal, separate pause flags, physical
+USDC liquidity and exact execution checks preserve a supply-only boundary.

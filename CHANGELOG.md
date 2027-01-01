@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.41.0 - 2027-01-01
+
+- Add Compound V3 Comet base-USDC supply-only adapter: actual indexed
+  supply balance, signed-principal and debt guards, separate pause flags,
+  conservative principal capacity, physical liquidity, exact cash movement
+  and bounded raw-unit rounding. No borrow/delegation/collateral strategy.
+- Preserve the manager and vault accounting/rounding policy. Add nine local
+  tests including one fuzz test: 100 tests passed, including 65,536 fuzz cases
+  at 4,096 runs per fuzz test. All eleven Base fork tests pass at block
+  77975036, including standalone Compound and combined Compound/Spark/Aave/
+  Morpho V2 accrual and exact holder exit with zero Compound debt.
+- Document reviewed fixture, operational procedures and proxy/liquidity risks.
+  No public deployment or real funds.
+
 ## 0.40.0 - 2027-01-01
 
 - Add synchronous Spark Savings V1 sUSDC yield adapter with actual share
