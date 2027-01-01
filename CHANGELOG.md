@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.46.0 - 2027-01-01
+
+- Add optional direct Ledger USB address verification using pinned official DMK, WebHID transport and Ethereum signer SDKs.
+- Read connected address's underlying, managed shares, estimated value, allowance, exit limits and native gas balance at the verified observation block.
+- No signature, transaction, secret input, wallet address persistence or automatic account polling.
+- Build the optional static Ledger bundle locally; public read-only monitoring works without it.
+- Pin same-major dependency security overrides; add six tests for read-only Ledger/account logic and document hardware validation and local Apache use.
+- Contracts remain at 0.44.0; physical Ledger and browser smoke validation remain outstanding.
+
 ## 0.45.0 - 2027-01-01
 
 - Add an independent static Treasury Observatory dashboard for Apache, no runtime dependencies.

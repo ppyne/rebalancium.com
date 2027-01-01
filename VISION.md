@@ -89,6 +89,11 @@ distinguish them and never infer backing from the symbol alone.
   with native browser JavaScript, read-only JSON-RPC, exact BigInt
   accounting, optional IndexedDB history and exports. No mandatory
   server-side application, database, wallet or signing capability.
+- 0.46.0 implements optional direct Ledger USB address verification with
+  the official SDK, user-confirmed device address, read-only balance,
+  allowance and redemption-limit inspection. No signing or transactions.
+  The optional bundle is built locally and physical hardware validation
+  remains outstanding. The public monitoring application works without it.
 - Wallet roadmap priority: (1) direct Ledger hardware signing via the
   official browser SDK, with supported browsers/devices and clear signing;
   (2) Ledger through Rabby or MetaMask; (3) standalone Rabby and MetaMask

@@ -93,3 +93,9 @@
   in the standalone Treasury Observatory. Keep its local assets/ copies
   synchronized and identify managed shares by chain ID and contract address,
   not exclusively by icon or ticker.
+
+- Maintain Ledger integration as an optional local static bundle. Only
+  device-verified public addresses and explicit read-only account queries
+  in 0.46.0; never request secrets, sign messages, approve or broadcast.
+  Pin SDK/build dependencies with the lockfile, audit and review overrides,
+  and require physical hardware validation before expanding functionality.

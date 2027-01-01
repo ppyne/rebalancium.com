@@ -2,6 +2,7 @@ import {validateConfig,snapshot,rpc} from './rpc.mjs';
 import {formatUnits,pct,pnl,reconcile,performance} from './analytics.mjs';
 import * as history from './history.mjs';
 import {drawChart} from './charts.mjs';
+import {initLedgerPanel,setLedgerContext} from './ledger-panel.mjs';
 
 const $=id=>document.getElementById(id);
 const inputIds=['rpcUrl','chainId','observatory','refreshSeconds','blockTag'];
@@ -87,12 +88,12 @@ async function refresh(){
       if(!rec&&!rows.some(x=>x.blockHash===s.blockHash))rows=[...rows,s];
     }catch{historyWarning='Local history unavailable or could not be verified; current observation only.';rows=[s];}
     if(token!==epoch)return;
-    current=s;render(s);
+    current=s;render(s);setLedgerContext(config,s);
     status('Block '+s.overview.blockNumber+' · '+new Date(s.observedAt).toLocaleTimeString()+(historyWarning?' · '+historyWarning:''),historyWarning||reconcile(s).length?'warn':'ok');
-  }catch(e){if(token===epoch)status('Refresh failed: '+(e.message||'RPC unavailable')+(current?' — displayed values are stale.':''),'error');}
+  }catch(e){if(token===epoch){setLedgerContext(null,null);status('Refresh failed: '+(e.message||'RPC unavailable')+(current?' — displayed values are stale.':''),'error');}}
   finally{if(token===epoch){busy=false;controls();}}
 }
-function stop(){epoch++;clearInterval(timer);timer=null;busy=false;config=null;historyUsable=true;}
+function stop(){setLedgerContext(null,null);epoch++;clearInterval(timer);timer=null;busy=false;config=null;historyUsable=true;}
 $('config').addEventListener('submit',async e=>{
   e.preventDefault();let next;
   try{next=validateConfig({...Object.fromEntries(inputIds.map(id=>[id,$(id).value])),labels});}catch(err){status(err.message,'error');return;}
@@ -122,4 +123,6 @@ async function init(){
   for(const id of inputIds)$(id).value=saved[id]??c[id];
   $('record').checked=saved.record!==false;resetView();
 }
+initLedgerPanel();
 init();
+

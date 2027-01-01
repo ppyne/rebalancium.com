@@ -11,7 +11,7 @@ export function validateConfig(c){
 }
 let id=0;
 export async function rpc(url,method,params=[],fetcher=fetch){
-  if(!['eth_chainId','eth_getBlockByNumber','eth_getCode','eth_call'].includes(method))throw Error('Read-only RPC method required');
+  if(!['eth_chainId','eth_getBlockByNumber','eth_getCode','eth_call','eth_getBalance'].includes(method))throw Error('Read-only RPC method required');
   const requestId=++id;
   const response=await fetcher(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:requestId,method,params}),cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw Error('RPC HTTP '+response.status);
@@ -36,3 +36,4 @@ export async function snapshot(config,fetcher=fetch){
   return {...result,observatory:c.observatory,genesisHash:genesis.hash.toLowerCase(),blockHash:block.hash.toLowerCase(),blockTag:c.blockTag,observedAt:new Date().toISOString()};
 }
 export const collectionKey=s=>[s.overview.chainId,s.genesisHash,s.observatory,s.overview.vaultAddress,s.overview.managerAddress,s.overview.underlying,s.blockTag].join(':');
+

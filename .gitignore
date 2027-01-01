@@ -26,3 +26,6 @@ __pycache__/
 /contracts/out/
 /contracts/cache/
 /contracts/broadcast/
+
+/treasury-observatory/ledger/node_modules/
+/treasury-observatory/vendor/

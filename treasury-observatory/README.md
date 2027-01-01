@@ -1,8 +1,9 @@
-# Treasury Observatory Dashboard 0.45.0
+# Treasury Observatory Dashboard 0.46.0
 
 A standalone, static, read-only browser application for the 0.44.0
-TreasuryObservatory. No runtime npm package, framework, PHP, database server,
-wallet, signing or transaction methods. It does not deploy contracts.
+TreasuryObservatory. No mandatory runtime npm package, framework, PHP or database server.
+Optional locally bundled Ledger USB address verification is read-only;
+there are no signing or transaction methods exposed by the UI. It does not deploy contracts.
 This is a research tool; no production launch or investment functionality.
 The dashboard permanently displays its non-production status and a link
 to the public GitHub repository. Keep this notice visible while experimental.
@@ -38,6 +39,61 @@ to the public GitHub repository. Keep this notice visible while experimental.
    if necessary configure the node for the exact local origin or proxy
    the local RPC on the same origin. Do not expose Anvil on the internet.
 
+## Ledger USB (optional)
+
+New in 0.46.0, available on localhost or HTTPS in a browser with WebHID
+(e.g. a compatible desktop Chromium browser). Use your own device with
+the Ethereum app installed, unlock it and open the Ethereum app. No Rabby,
+MetaMask, seed phrase or private key is requested. Close competing wallet
+applications if they hold the USB device. Use only a trusted local site.
+This is experimental address verification, not signing or custody.
+
+Build the optional static bundle with the pinned official Ledger Device
+Management Kit, WebHID transport and Ethereum signer dependencies:
+
+```sh
+cd treasury-observatory/ledger
+npm ci --ignore-scripts
+npm audit --omit=dev
+npm run build
+cd ../..
+```
+
+The build produces vendor/ledger-readonly.mjs and its linked license
+notice (both generated; not committed). Node/NPM are build-time only;
+Apache never runs them. The 0.46.0 lockfile has explicit same-major
+security overrides for ws, semver and uuid; the production audit was
+clean after these overrides, which must be reviewed on updates. A clean
+audit is not a hardware or application security review. No CDN scripts.
+Do not install the optional bundle onto a public host before review.
+
+Reload the dashboard, enter your exact Ethereum BIP44 derivation path
+(default m/44'/60'/0'/0/0; supported Ethereum account or legacy paths
+may differ from those used by Ledger Live/Rabby). Click Connect Ledger USB,
+select your device, then compare and confirm the address on the device.
+The SDK may show the Ethereum network for address verification; the same
+EVM address is used on Base. The application requests only an address
+with checkOnDevice enabled, no signature and no chain code; it releases
+the device session afterwards. If a picker stays open during cancellation,
+close the browser picker manually. The app attempts to cancel and
+release its session; USB/SDK errors may require unplugging and reconnecting.
+
+The address is retained only in the page, can be forgotten, and is not
+written to history or localStorage. The Read account balances action sends
+it to the configured RPC, so use a trusted provider. The SDK may itself
+contact Ledger services for device and application context; no transaction
+check token is configured. No claim is made that the SDK is fully offline.
+Address retrieval is not restricted to a network, but balance queries
+verify the chain ID and previously observed block hash, vault asset and
+token decimals before requesting account data. Show underlying balance,
+managed rUSDC balance, estimated underlying value, maxRedeem, maxWithdraw,
+allowance and native gas balance. Values may be unavailable; they are
+never represented as fabricated zero. No approval or deposit is possible.
+
+For local Apache testing only, after building copy vendor/ (including the
+license notice) alongside assets/, css/, js/, index.html and config.json.
+Do not copy ledger/node_modules or the build source into the document root.
+
 ## Apache deployment
 
 Copy only index.html, config.json, assets/, css/ and js/ under a document-root
@@ -72,8 +128,9 @@ Observatory address; never infer identity from ticker or deploy test
 contracts with real funds. Set connect-src in the CSP to the approved
 endpoint(s) for that hosting environment; the prototype permits
 user-configured HTTP(S) endpoints. Serve security headers including
-frame-ancestors 'none' from Apache. No wallet or transaction interface
-is enabled in this release.
+frame-ancestors 'none' from Apache. No transaction interface is enabled.
+Leave the optional Ledger bundle uninstalled on public research hosts until
+hardware validation and security review are complete.
 
 Configuration is loaded from config.json; an explicit Connect action
 starts polling. Optional labels maps verified lowercase adapter addresses
@@ -117,7 +174,7 @@ polling cadence, block tag and local recording preference are saved.
 ## Tests
 
 ```sh
-node --test treasury-observatory/test/observatory.test.mjs
+node --test treasury-observatory/test/*.test.mjs
 ```
 
 Node is only needed for development tests. Optional browser smoke test
@@ -135,3 +192,9 @@ Validate again against the actual Anvil demo after installation.
 
 See [contract Observatory specification](../contracts/observatory/README.md)
 and [operations](../contracts/OPERATIONS.md).
+
+
+The Ledger tests cover the derivation path, observable cancellation, precision,
+chain/block and asset checks, unavailable quotes, and read-only RPC allowance.
+The actual hardware address verification must be tested on a physical Ledger;
+this release has no signing path and no claim of production readiness.
