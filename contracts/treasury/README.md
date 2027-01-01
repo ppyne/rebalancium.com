@@ -1,4 +1,4 @@
-# Fixed-weight Treasury Manager (0.43.0)
+# Fixed-weight Treasury Manager (0.44.0)
 
 **Local/fork research only.** The manager is connected to the managed vault;
 the original accounting vault remains idle-only. No public deployment,
@@ -184,3 +184,14 @@ privileges or accounting changes. Version 0.43.0 adds minimum-aware allocation a
 See [consolidation](../CONSOLIDATION.md). Explicit investments below minimum
 revert; automatic sizing leaves those amounts idle. Known minimums are
 lower bounds, not an execution guarantee.
+
+## Accounting telemetry and registry retirement (0.44.0)
+
+`positionFlows(adapter)` records lifetime raw USDC supplied and recalled
+via successful manager-mediated movements (including explicit adjustments).
+Counters are atomic and retained after retirement. Direct donations are
+not supply; cash-flow P/L includes them and realized rounding/losses.
+Registration and removal require both zero NAV and no residual claim.
+`accountingInProgress()` allows the bound read-only Observatory to reject
+transient accounting. The manager still accepts mutations only from its vault;
+role separation lives in the vault. See [Observatory](../observatory/README.md).

@@ -1,4 +1,4 @@
-# Contract deployment and operations (0.43.0)
+# Contract deployment and operations (0.44.0)
 
 **Local research only.** This runbook deploys mock contracts on a disposable
 Anvil chain. No real USDC, live RPC, wallet keys, real protocol adapters or
@@ -12,7 +12,7 @@ account is public and must never be funded on a real network.
 | `MockUSDC` | `(6)` | Test underlying; unrestricted mint/burn, no economic value |
 | `RUSDC` | `(owner)` | Optional legacy personal bookkeeping; owner-only mint/burn; no underlying, no redemption |
 | `RUSDCVault` | `(asset)` | Optional standalone ERC-4626 reference; idle assets only; no admin mint |
-| `ManagedRUSDCVault` | `(asset, operator)` | ERC-4626 shares and integrated NAV; immutable operator |
+| `ManagedRUSDCVault` | `(asset, operator)` | ERC-4626 shares and integrated NAV; immutable governance, configurable executor/guardian |
 | `TreasuryManager` | `(asset, managedVault)` | Fixed allocation registry, idle liquidity and NAV; only vault may mutate |
 | `IYieldAdapter` | none | Interface, not deployable |
 | `BaseYieldAdapter` | `(asset, manager)` | Abstract exact-transfer adapter, not deployable |
@@ -23,6 +23,7 @@ account is public and must never be funded on a real network.
 | `MorphoV2YieldAdapter` | `(asset, manager, vaultV2, reviewedAdapter)` | Fork-only V2 with reviewed Blue liquidity route |
 | `MorphoV1YieldAdapter` | `(asset, manager, externalVault)` | Fork-only concrete ERC-4626 V1/V1.1 adapter; not part of local mock demo |
 | `MockYieldAdapter` | `(asset, manager)` | Test position; deploy three instances; deployer is simulator |
+| `TreasuryObservatory` | `(managedVault)` | Stateless read-only snapshot, deploy after binding; no authority | 
 | `src/Contracts.sol` | none | Import-only compilation entry point, not deployable |
 
 Deploy the managed vault before its manager, then deploy adapters bound to that
@@ -56,7 +57,7 @@ bash contracts/script/local-treasury-demo.sh
 The script verifies the local RPC, chain ID 31337 and Anvil-specific RPC.
 It uses only the first public unlocked Anvil account, and prints contract
 addresses and verifies transactions and balances. No environment secret is
-needed. The script deploys the complete inventory of concrete contracts,
+needed. The script deploys the local mock contract inventory and the Observatory,
 binds the manager, sets three mock allocations, deposits and rebalances
 1,000 mock USDC, simulates +80 / -30 USDC, locks 480 USDC and withdraws
 150 USDC. Expected final NAV: 900 mock USDC. It leaves the chain running so
@@ -612,3 +613,61 @@ group, not the sum, participates in automatic recalls. To access other
 same-group positions, explicitly recall and recover known idle under the
 existing rules and reconcile NAV. No automatic bypass for rounding or
 failed quotes. Verify all failed and successful operations remain atomic.
+
+## Treasury Observatory and incident controls (0.44.0)
+
+Recompile and redeploy the managed vault, manager, and every adapter together.
+The Solidity compiler stays pinned at 0.8.24; optimization is enabled with
+200 runs to keep deployed code within EIP-170. Use `forge build --root contracts --sizes`
+and verify the actual artifact before deployment. No live migration is provided.
+
+Governance is the immutable `operator()`. By default it is also the executor
+and guardian is disabled. Assign distinct reviewed authorities **before binding
+or while paused**. A zero executor or guardian disables that role. Governance
+itself is not transferable in this prototype; use a reviewed governance
+contract for any future production design, not an unreviewed EOA.
+
+| Operation | Governance | Execution operator | Guardian | Holder |
+| --- | --- | --- | --- | --- |
+| Bind/configure and assign roles | Yes | No | No | No |
+| Pause | Yes | No | Yes | No |
+| Unpause after canonical quotes work | Yes | No | No | No |
+| Fund, rebalance, adjust investment while active | Only if executor | Yes | No | No |
+| Explicit bounded exit adjustment | If paused or executor | Yes | No | No |
+| Recall exact quoted liquidity | Yes | Yes | No | No |
+| Recover known manager idle to vault | Yes | Yes | Only paused | No |
+| Deposit/mint or withdraw/redeem | As holder | As holder | As holder | ERC-4626 rules |
+
+On disposable Anvil only, with ACCOUNT the governance address and using the
+previous send/call helpers, choose distinct unlocked test accounts EXECUTOR
+and GUARDIAN. A local demo already bound the treasury, so pause first:
+
+```sh
+send "$VAULT" 'setPaused(bool)' true
+send "$VAULT" 'setExecutionOperator(address)' "$EXECUTOR"
+send "$VAULT" 'setGuardian(address)' "$GUARDIAN"
+call "$VAULT" 'executionOperator()(address)'
+call "$VAULT" 'guardian()(address)'
+send "$VAULT" 'setPaused(bool)' false
+# Guardian incident example (local test account only):
+cast send --rpc-url "$RPC" --from "$GUARDIAN" --unlocked "$VAULT" 'setPaused(bool)' true
+# Check manager's actual idle balance before requesting a recovery:
+call "$TOKEN" 'balanceOf(address)(uint256)' "$MANAGER"
+# AMOUNT is a reviewed amount no larger than observed idle cash:
+cast send --rpc-url "$RPC" --from "$GUARDIAN" --unlocked "$VAULT" 'recoverTreasuryIdle(uint256)' "$AMOUNT"
+```
+
+Pause stops issuance and investment; exact exits remain subject to current
+NAV and liquidity. If NAV is unavailable, issuance and redemption fail closed.
+Known idle recovery is not a payout: the recipient is always the bound vault.
+Do not force-remove zero-NAV positions with residual claims or burn their
+claims. Retire only when NAV and all external units are zero. No emergency
+arbitrary asset rescue, stale pricing, timelock or complete shutdown/migration
+procedure is implemented. Investigate protocol faults and reconcile before
+unpausing; availability of quotes alone does not establish safety.
+
+Deploy `observatory/TreasuryObservatory.sol:TreasuryObservatory` with the bound
+vault as sole constructor argument (the local demo includes this step).
+See [Treasury Observatory](observatory/README.md) for all fields, validity bits,
+units and read-only JSON client. Persist block-consistent snapshots externally
+for future historical analytics; no APR or yield forecast is implied.

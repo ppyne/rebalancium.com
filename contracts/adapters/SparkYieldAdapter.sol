@@ -42,6 +42,8 @@ contract SparkYieldAdapter is BaseYieldAdapter {
         return Math.max(1, spark.previewMint(1));
     }
 
+    function positionUnits() public view override returns (uint256) { return positionShares(); }
+
     function liquidityGroup() public pure override returns (bytes32) {
         return keccak256("rebalancium.spark.shared-liquidity");
     }

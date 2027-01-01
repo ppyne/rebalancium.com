@@ -36,6 +36,13 @@ contract TreasuryManager is ReentrancyGuard {
         uint256[] targets;
     }
 
+    struct PositionFlows {
+        uint256 supplied;
+        uint256 recalled;
+    }
+    // Lifetime measured cash flows, including both exact and bounded actions.
+    // Never reset on retirement/re-registration; no inferred principal or APR.
+    mapping(address => PositionFlows) public positionFlows;
     Allocation[] private allocations;
     error InvalidAsset();
     error InvalidVault();
@@ -82,6 +89,8 @@ contract TreasuryManager is ReentrancyGuard {
         _;
     }
 
+    function accountingInProgress() external view returns (bool) { return _reentrancyGuardEntered(); }
+
     function allocationCount() external view returns (uint256) { return allocations.length; }
     function allocation(uint256 index) external view returns (Allocation memory) { return allocations[index]; }
 
@@ -100,7 +109,7 @@ contract TreasuryManager is ReentrancyGuard {
             }
             weights += next[i].weightBps;
             uint256 value = adapter.totalAssets(); // Unavailable NAV fails closed.
-            if (!_registered(adapter) && value != 0) revert NonEmptyAdapter(address(adapter));
+            if (!_registered(adapter) && (value != 0 || adapter.hasPosition())) revert NonEmptyAdapter(address(adapter));
         }
         if (weights != BPS) revert InvalidWeights();
         for (uint256 i; i < allocations.length; ++i) {
@@ -111,7 +120,7 @@ contract TreasuryManager is ReentrancyGuard {
             }
             if (!retained) {
                 _validateAdapter(previous);
-                if (previous.totalAssets() != 0) revert NonEmptyAdapter(address(previous));
+                if (previous.totalAssets() != 0 || previous.hasPosition()) revert NonEmptyAdapter(address(previous));
             }
         }
         delete allocations;
@@ -280,6 +289,8 @@ contract TreasuryManager is ReentrancyGuard {
         if (_distance(finish.positions[index], expected) > maxDrift ||
             _distance(finish.total, start.total) > maxDrift) revert RoundingDriftExceeded();
         if (invest && finish.positions[index] > allocations[index].cap) revert InvalidAdjustment();
+        if (invest) positionFlows[address(adapter)].supplied += assets;
+        else positionFlows[address(adapter)].recalled += assets;
         emit PositionAdjusted(address(adapter), invest, assets, start.total, finish.total);
         return (start.total, finish.total);
     }
@@ -356,6 +367,7 @@ contract TreasuryManager is ReentrancyGuard {
         uint256 idleAfter = asset.balanceOf(address(this));
         if (idleAfter < idleBefore || idleAfter - idleBefore != amount) revert UnexpectedAssetDelta();
         if (adapter.totalAssets() != positionBefore - amount) revert UnexpectedPositionDelta(address(adapter));
+        positionFlows[address(adapter)].recalled += amount;
     }
 
     function _depositExact(IYieldAdapter adapter, uint256 amount, uint256 positionBefore) private {
@@ -369,6 +381,7 @@ contract TreasuryManager is ReentrancyGuard {
             revert UnexpectedAssetDelta();
         }
         if (adapter.totalAssets() != positionBefore + amount) revert UnexpectedPositionDelta(address(adapter));
+        positionFlows[address(adapter)].supplied += amount;
     }
 
     function _validateAdapter(IYieldAdapter adapter) private view {

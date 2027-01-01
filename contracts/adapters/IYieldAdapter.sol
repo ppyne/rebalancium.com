@@ -15,6 +15,12 @@ interface IYieldAdapter {
     /// @notice Current underlying-denominated position value, including any
     ///         uninvested underlying held by the adapter. Not a price oracle.
     function totalAssets() external view returns (uint256);
+    /// @notice Actual external claim units (shares or indexed principal), not USDC NAV.
+    /// @dev Zero for a purely cash-backed adapter; never sum across adapters.
+    function positionUnits() external view returns (uint256);
+    /// @notice Whether cash or an external claim remains, even if its NAV rounds to zero.
+    function hasPosition() external view returns (bool);
+
     /// @notice Smallest known admissible nonzero deposit in raw asset units.
     /// @dev A lower bound, not an execution or rounding guarantee.
     function minimumDeposit() external view returns (uint256);

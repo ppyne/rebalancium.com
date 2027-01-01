@@ -37,6 +37,8 @@ contract MorphoV1YieldAdapter is BaseYieldAdapter {
         return Math.max(1, morpho.previewMint(1));
     }
 
+    function positionUnits() public view override returns (uint256) { return positionShares(); }
+
     function liquidityGroup() public pure override returns (bytes32) {
         return keccak256("rebalancium.morpho.shared-liquidity");
     }

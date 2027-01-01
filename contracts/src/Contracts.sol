@@ -20,3 +20,5 @@ import {SparkYieldAdapter} from "../adapters/SparkYieldAdapter.sol";
 import {CompoundV3YieldAdapter} from "../adapters/CompoundV3YieldAdapter.sol";
 
 import {FluidYieldAdapter} from "../adapters/FluidYieldAdapter.sol";
+
+import {TreasuryObservatory} from "../observatory/TreasuryObservatory.sol";

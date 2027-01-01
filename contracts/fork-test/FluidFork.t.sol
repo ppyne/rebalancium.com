@@ -2,6 +2,7 @@
 pragma solidity 0.8.24;
 import {FluidYieldAdapter, IFluidLendingToken, IFluidLiquidityView} from "../adapters/FluidYieldAdapter.sol";
 import {MorphoV2YieldAdapter, IMorphoVaultV2} from "../adapters/MorphoV2YieldAdapter.sol";
+import {TreasuryObservatory} from "../observatory/TreasuryObservatory.sol";
 import {TreasuryManager} from "../treasury/TreasuryManager.sol";
 import {CompoundForkBase} from "./CompoundV3Fork.t.sol";
 
@@ -91,6 +92,7 @@ contract FiveProtocolCombinedForkTest is FluidForkBase {
         require(afterNAV == USDC.balanceOf(address(vault)) + USDC.balanceOf(address(manager)) +
             fluidNAV() + compoundNAV() + sparkNAV() + ATOKEN.balanceOf(address(adapter)) +
             PRIME.convertToAssets(morphoShares), "combined NAV");
+        verifyObservation();
         emit log_named_uint("Five-protocol NAV before warp (raw USDC)", beforeNAV);
         emit log_named_uint("Five-protocol NAV after warp (raw USDC)", afterNAV);
         for (uint256 i; i < 5; ++i) vault.adjustTreasuryPosition(i, 5 * U, false, 2);
@@ -100,4 +102,20 @@ contract FiveProtocolCombinedForkTest is FluidForkBase {
         require(vault.totalAssets() == beforeExit - 25 * U, "combined exit NAV");
         require(COMET.borrowBalanceOf(address(compound)) == 0, "debt after exit");
     }
+    function verifyObservation() internal {
+        TreasuryObservatory observer = new TreasuryObservatory(vault);
+        (TreasuryObservatory.Overview memory o, TreasuryObservatory.Position[] memory rows) = observer.observe();
+        require(o.status == 31 && rows.length == 5, "observation incomplete");
+        require(o.vaultNAV == vault.totalAssets() && o.availableLiquidity == vault.availableLiquidity(), "canonical quotes");
+        uint256 nav = o.vaultIdle + o.managerIdle;
+        uint256 liquid = nav;
+        for (uint256 i; i < rows.length; ++i) {
+            require(rows[i].status == 1023 && rows[i].hasPosition && rows[i].externalUnits > 0, "position observation");
+            require(rows[i].supplied == 17 * U && rows[i].recalled == 0, "flow history");
+            nav += rows[i].nav;
+            liquid += rows[i].automaticLiquidity;
+        }
+        require(nav == o.vaultNAV && liquid == o.availableLiquidity, "observation totals");
+    }
+
 }

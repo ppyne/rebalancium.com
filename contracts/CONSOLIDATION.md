@@ -85,3 +85,13 @@ This release changes the adapter interface. Recompile and redeploy the
 managed vault/manager and adapters as a coherent R&D set; do not mix old
 deployed adapter ABIs with the new manager. The bookkeeping token and
 dashboard are unchanged. No live migration is provided.
+
+## Follow-up (0.44.0)
+
+Residual external claims now prevent registration/retirement at zero NAV;
+role separation and known-idle guardian recovery are implemented with immutable
+governance and opt-in distinct roles. Lifetime flows and the [Treasury
+Observatory](observatory/README.md) provide initial read-only reconciliation.
+The previous remaining-review list is historical; production governance,
+incident procedures for irrecoverable claims, cross-family liquidity and risk,
+independent audit, broader adversarial tests and historical analytics remain open.

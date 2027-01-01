@@ -44,6 +44,12 @@ abstract contract BaseYieldAdapter is IYieldAdapter, ReentrancyGuard {
         return _totalAssets();
     }
 
+    function positionUnits() public view virtual override returns (uint256) { return 0; }
+
+    function hasPosition() public view override returns (bool) {
+        return positionUnits() != 0 || IERC20(asset).balanceOf(address(this)) != 0 || totalAssets() != 0;
+    }
+
     function minimumDeposit() public view virtual override returns (uint256) { return 1; }
 
     function liquidityGroup() public view virtual override returns (bytes32) {

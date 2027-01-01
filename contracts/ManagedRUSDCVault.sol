@@ -17,12 +17,16 @@ contract ManagedRUSDCVault is RUSDCVault, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     uint256 private constant OFFSET = 1e12;
+    // Immutable governance authority (legacy getter name retained).
     address public immutable operator;
+    address public executionOperator;
+    address public guardian;
     TreasuryManager public treasury;
     bool public paused;
     bool private accountingBusy;
 
     error InvalidOperator();
+    error RolesRequirePause();
     error UnauthorizedOperator();
     error InvalidTreasury();
     error TreasuryAlreadyBound();
@@ -34,6 +38,8 @@ contract ManagedRUSDCVault is RUSDCVault, ReentrancyGuard {
     error UnexpectedAssetDelta();
     error UnexpectedNAV();
 
+    event ExecutionOperatorChanged(address indexed previous, address indexed current);
+    event GuardianChanged(address indexed previous, address indexed current);
     event TreasuryBound(address indexed treasury);
     event PauseChanged(bool paused);
     event TreasuryFunded(uint256 assets);
@@ -44,12 +50,43 @@ contract ManagedRUSDCVault is RUSDCVault, ReentrancyGuard {
     constructor(IERC20 asset_, address operator_) RUSDCVault(asset_) {
         if (operator_ == address(0) || operator_ == address(this)) revert InvalidOperator();
         operator = operator_;
+        executionOperator = operator_;
     }
 
     modifier onlyOperator() {
         if (msg.sender != operator) revert UnauthorizedOperator();
         _;
     }
+
+    modifier onlyExecution() {
+        if (msg.sender != executionOperator) revert UnauthorizedOperator();
+        _;
+    }
+
+    modifier onlyRecovery() {
+        if (msg.sender != operator && msg.sender != executionOperator &&
+            !(paused && msg.sender == guardian)) revert UnauthorizedOperator();
+        _;
+    }
+
+    /// @notice Governance rotates or disables execution while paused (or before binding).
+    function setExecutionOperator(address next) external onlyOperator nonReentrant {
+        if (address(treasury) != address(0) && !paused) revert RolesRequirePause();
+        if (next == address(this) || (next != address(0) && next == guardian)) revert InvalidOperator();
+        emit ExecutionOperatorChanged(executionOperator, next);
+        executionOperator = next;
+    }
+
+    /// @notice Guardian can pause and recover idle only; zero disables this role.
+    function setGuardian(address next) external onlyOperator nonReentrant {
+        if (address(treasury) != address(0) && !paused) revert RolesRequirePause();
+        if (next == address(this) || (next != address(0) && (next == operator || next == executionOperator)))
+            revert InvalidOperator();
+        emit GuardianChanged(guardian, next);
+        guardian = next;
+    }
+
+    function accountingInProgress() external view returns (bool) { return accountingBusy || _reentrancyGuardEntered(); }
 
     /// @notice Bind exactly once, before issuing shares, to a freshly deployed
     ///         manager that identifies this vault and the same underlying asset.
@@ -66,7 +103,10 @@ contract ManagedRUSDCVault is RUSDCVault, ReentrancyGuard {
     }
 
     /// @notice Pause new share issuance and investment operations, not exits.
-    function setPaused(bool value) external onlyOperator nonReentrant {
+    function setPaused(bool value) external nonReentrant {
+        if (msg.sender != operator && !(value && msg.sender == guardian)) revert UnauthorizedOperator();
+        // Unpause only when bound accounting and liquidity can be quoted.
+        if (!value && address(treasury) != address(0)) treasury.liquiditySnapshot();
         paused = value;
         emit PauseChanged(value);
     }
@@ -81,7 +121,7 @@ contract ManagedRUSDCVault is RUSDCVault, ReentrancyGuard {
     }
 
     /// @notice Move idle underlying to the bound manager, without issuing shares.
-    function fundTreasury(uint256 assets) external onlyOperator nonReentrant {
+    function fundTreasury(uint256 assets) external onlyExecution nonReentrant {
         _requireTreasury();
         if (paused) revert VaultPaused();
         uint256 beforeNAV = _nav();
@@ -101,7 +141,7 @@ contract ManagedRUSDCVault is RUSDCVault, ReentrancyGuard {
     }
 
     /// @notice Explicit operator rebalance; deposits never call protocols automatically.
-    function rebalanceTreasury() external onlyOperator nonReentrant returns (uint256 withdrawn, uint256 deposited, bool effectiveTargetsMet) {
+    function rebalanceTreasury() external onlyExecution nonReentrant returns (uint256 withdrawn, uint256 deposited, bool effectiveTargetsMet) {
         _requireTreasury();
         if (paused) revert VaultPaused();
         uint256 beforeNAV = _nav();
@@ -116,9 +156,10 @@ contract ManagedRUSDCVault is RUSDCVault, ReentrancyGuard {
     /// @dev Manager enforces raw-unit bound, caps, cash and registry. The measured
     ///      NAV change is reflected immediately in share value, never hidden.
     function adjustTreasuryPosition(uint256 index, uint256 assets, bool invest, uint256 maxDrift)
-        external onlyOperator nonReentrant
+        external nonReentrant
     {
         _requireTreasury();
+        if (msg.sender != executionOperator && !(paused && !invest && msg.sender == operator)) revert UnauthorizedOperator();
         if (invest && paused) revert VaultPaused();
         uint256 beforeNAV = _nav();
         uint256 idle = IERC20(asset()).balanceOf(address(this));
@@ -130,7 +171,8 @@ contract ManagedRUSDCVault is RUSDCVault, ReentrancyGuard {
     }
 
     /// @notice Recall exact available liquidity to this vault. Also permitted paused.
-    function recallTreasuryLiquidity(uint256 assets) external onlyOperator nonReentrant {
+    function recallTreasuryLiquidity(uint256 assets) external nonReentrant {
+        if (msg.sender != executionOperator && msg.sender != operator) revert UnauthorizedOperator();
         _requireTreasury();
         uint256 beforeNAV = _nav();
         accountingBusy = true;
@@ -142,7 +184,7 @@ contract ManagedRUSDCVault is RUSDCVault, ReentrancyGuard {
 
     /// @notice Emergency idle cash recovery even when any adapter NAV is unavailable.
     /// @dev No share issuance or redemption; only exact manager-idle to vault transfer.
-    function recoverTreasuryIdle(uint256 assets) external onlyOperator nonReentrant {
+    function recoverTreasuryIdle(uint256 assets) external onlyRecovery nonReentrant {
         _requireTreasury();
         IERC20 token = IERC20(asset());
         uint256 beforeManager = token.balanceOf(address(treasury));

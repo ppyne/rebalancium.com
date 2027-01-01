@@ -93,6 +93,8 @@ contract FluidYieldAdapter is BaseYieldAdapter {
         return fluid.balanceOf(address(this));
     }
 
+    function positionUnits() public view override returns (uint256) { return positionShares(); }
+
     function liquidityGroup() public view override returns (bytes32) {
         return bytes32(uint256(uint160(address(liquidity))));
     }

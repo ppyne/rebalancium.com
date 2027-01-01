@@ -1,4 +1,4 @@
-# Yield adapter interface (0.43.0)
+# Yield adapter interface (0.44.0)
 
 **Local research only.** The mock adapters can now be registered with the
 [Treasury Manager](../treasury/README.md) bound to the managed vault.
@@ -141,3 +141,12 @@ pool/Comet/Liquidity addresses. Default group is the adapter address.
 Fluid queries its significant minimum, Morpho and Spark preview one share;
 other adapters use a one-raw-unit minimum lower bound. No claim that every
 amount above the minimum is executable. New ABI requires redeployment.
+
+## Residual claims (0.44.0)
+
+`positionUnits()` returns actual external shares, Aave scaled balance, or
+Compound principal (zero for cash-backed mocks). `hasPosition()` detects
+external units, idle tokens or NAV; ordinary valuation failures are not
+zero-value attestations. Never remove a registered adapter or register a
+new one with residual claims, even if its rounded NAV is zero. External
+units are not underlying USDC and are not additive across protocols.

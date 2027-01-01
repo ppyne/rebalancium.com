@@ -1,4 +1,4 @@
-# Rebalancium smart contracts (0.43.0)
+# Rebalancium smart contracts (0.44.0)
 
 **Local research prototype only. No live deployment, lending, actual yield,
 third-party capital or investment offering.** The managed vault aggregates its cash and treasury positions in local and fork tests.
@@ -121,7 +121,7 @@ remain necessary despite removing the npm dependency graph.
 ## Integrated managed vault
 
 `ManagedRUSDCVault` extends the reference vault with a one-time treasury
-binding and immutable operator. All ERC-4626 conversions and previews use:
+binding and immutable governance (`operator()`); configurable execution and guardian roles. All ERC-4626 conversions and previews use:
 
 ```
 totalAssets = vault idle + manager idle + sum(registered adapter NAV)
@@ -199,3 +199,13 @@ Further adapters are deferred in favor of consolidation and hardening.
 [Consolidation 0.43.0](CONSOLIDATION.md) adds known minimum-deposit bounds,
 shared-liquidity-aware recall, a stateful test campaign and a remaining-risk
 register. The new interface requires coherent redeployment; no live migration.
+
+## Treasury Observatory (0.44.0)
+
+The [read-only Observatory](observatory/README.md) is bound to the managed
+vault and its manager and provides a block-consistent snapshot. Adapter
+cash flows, claim units, target/actual weights, grouped liquidity and signed
+cash-flow P/L are exposed with availability masks. No historical APY,
+keeper or dashboard integration exists yet. The local demo also prints JSON.
+See [operations](OPERATIONS.md) for separated roles and incident recovery.
+All modified contracts require coherent redeployment; optimizer enabled (200 runs).

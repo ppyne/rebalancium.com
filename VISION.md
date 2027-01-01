@@ -33,8 +33,10 @@ five-protocol combined NAV/exit validation. Consolidation, invariant tests,
 observability and operational hardening precede additional adapters or
 dynamic allocation. Version 0.43.0 adds minimum-aware allocation,
 shared-liquidity grouping and stateful cross-adapter invariant testing.
-The next consolidation tasks concern claim-preserving retirement, incident
-handling and observability. General
+Version 0.44.0 implements claim-preserving retirement, configurable execution
+and guardian roles and the initial [Treasury Observatory](contracts/observatory/README.md).
+Historical performance, dynamic allocation and production governance are still
+research tasks. General
 slippage, unsupported V2 route types, production governance and audit remain open.
 
 ## Investment thesis

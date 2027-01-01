@@ -36,6 +36,8 @@ printf 'ACCOUNT=%s\nTOKEN=%s\nLEGACY=%s\nBASELINE=%s\nVAULT=%s\nMANAGER=%s\nA=%s
 send "$LEGACY" 'mint(uint256)' 1000000
 send "$LEGACY" 'burn(uint256)' 1000000
 send "$VAULT" 'bindTreasury(address)' "$MANAGER"
+OBSERVATORY=$(deploy observatory/TreasuryObservatory.sol:TreasuryObservatory --constructor-args "$VAULT")
+printf 'OBSERVATORY=%s\n' "$OBSERVATORY"
 send "$VAULT" 'configureTreasury((address,uint16,uint256)[],uint16)' \
     "[($A,4000,1000000000),($B,3000,1000000000),($C,2000,1000000000)]" 1000
 send "$TOKEN" 'mint(address,uint256)' "$ACCOUNT" 1000000000
@@ -59,3 +61,4 @@ send "$VAULT" 'withdraw(uint256,address,address)' 150000000 "$ACCOUNT" "$ACCOUNT
 assert_eq "$(read_uint "$VAULT" 'totalAssets()(uint256)')" 900000000
 assert_eq "$(read_uint "$TOKEN" 'balanceOf(address)(uint256)' "$ACCOUNT")" 150000000
 echo 'PASS: 150 mock USDC withdrawn; NAV 900 mock USDC. Local chain remains running.'
+python3 contracts/script/treasury-observe.py --rpc-url "$RPC" --observatory "$OBSERVATORY"

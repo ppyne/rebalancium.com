@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.44.0 - 2027-01-01
+
+- Preserve external claims even if rounded NAV is zero; reject nonempty registration/retirement.
+- Separate immutable governance from configurable execution and emergency guardian roles; role rotation while paused or before binding.
+- Track lifetime exact adapter supply/recall flows, including explicit adjustments, with atomic rollback.
+- Add read-only Treasury Observatory and JSON CLI: canonical NAV, liquidity, share value, target/actual weights, claim units, cash-flow P/L and availability masks.
+- Enable Solidity optimization (200 runs) to keep deployed code below EIP-170; coherent redeployment required.
+- Extend local regression, combined five-protocol fork validation and Anvil operating runbook.
+- No production deployment, historical return calculation, automated trading or independent audit.
+
 ## 0.43.0 - 2027-01-01
 
 - Consolidate the adapter interface with known minimum deposit and stable

@@ -75,3 +75,9 @@
   sum overlapping exit quotes; count every position's NAV once. Keep the
   stateful invariant target restricted to bounded handler actions, unexpected
   reverts fatal, and document conservative underreporting and remaining risks.
+
+- Treasury Observatory is read-only. Distinguish invalid quotes from observed
+  zeros; never price shares from partial NAV. Keep adapter lifetime flows
+  atomic, preserve residual claims on retirement, and keep configuration,
+  execution and guardian authority separate. Maintain the operations runbook,
+  pinned compiler optimizer settings and deployable bytecode sizes.
