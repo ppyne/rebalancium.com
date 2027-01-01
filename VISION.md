@@ -8,7 +8,11 @@ The current observatory and backtester remain research tools. Version 0.33.0
 implements a separate [local ERC-4626 accounting prototype](contracts/README.md)
 with idle assets only; no lending adapters, actual yield, or public deployment.
 Version 0.33.1 migrates its local test toolchain to Foundry without changing
-contract behavior.
+contract behavior. Version 0.34.0 defines the separate
+[yield adapter interface and mock position](contracts/adapters/README.md),
+including exact vault-only transfers, NAV versus available liquidity, and
+failure simulation. The treasury manager and real protocol integrations are
+not yet implemented; the accounting vault remains unchanged.
 
 ## Investment thesis
 

@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.33.1 (contracts; dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.34.0 (contracts; dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -38,9 +38,11 @@ contracts by chain ID and address, never by symbol alone.
 
 The first experimental [rUSDC ERC-4626 accounting vault](contracts/README.md)
 is implemented in `contracts/RUSDCVault.sol` for local testing only. It holds
-idle underlying assets; no lending adapters, actual yield, or public chain
-deployment are included. The existing bookkeeping token and dashboard remain
-unchanged.
+idle underlying assets. The separate [yield adapter layer](contracts/adapters/README.md)
+now defines a common interface, shared access/transfer controls and a locally
+simulated lending position; it is not connected to the vault or any real
+protocol. No actual yield or public chain deployment is included. The existing
+bookkeeping token and dashboard remain unchanged.
 
 ## Build and test
 

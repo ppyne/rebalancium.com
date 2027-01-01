@@ -25,3 +25,8 @@
 - Use Foundry Forge for Solidity tests (`make test-contracts`); no npm-based
   contract test stack. Keep the native compiler and OpenZeppelin dependency
   pinned, preserve offline tests and never broadcast from test workflows.
+
+- Keep concrete yield adapters single-asset and single-controller with no
+  arbitrary withdrawal recipient. Distinguish reported NAV from liquidity;
+  failed valuations are errors, never zero balances. Use mocks only until
+  concrete integrations and treasury-level controls are reviewed.

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.34.0 - 2027-01-01
+
+- Add a separate single-vault, single-asset yield adapter interface and abstract
+  base with immutable identities, vault-only exact transfers, reentrancy guard,
+  liquidity/capacity checks and atomic failure handling.
+- Add a test-only mock position with NAV distinct from locked liquidity, caps,
+  gain/loss simulation and valuation/execution fault injection.
+- Add 15 local adapter tests including two reproducible bounded conservation
+  fuzz tests (512 runs each); all 28 contract tests pass locally.
+- Preserve the existing vault, bookkeeping token and mock USDC unchanged.
+  No treasury manager, real protocol adapters, allocation or deployment.
+
 ## 0.33.1 - 2027-01-01
 
 - Replace the abandoned Ganache-based npm contract test stack with Foundry Forge

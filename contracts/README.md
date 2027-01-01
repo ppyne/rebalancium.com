@@ -1,4 +1,4 @@
-# Rebalancium rUSDC accounting vault (0.33.1)
+# Rebalancium rUSDC accounting vault (0.34.0)
 
 **Local research prototype only. No live deployment, lending, actual yield,
 third-party capital or investment offering.** The current contract only holds
@@ -36,6 +36,8 @@ scope; rebasing, fee-on-transfer and callback-enabled assets are unsupported.
 - Gains and losses change the amount of assets each share can redeem, not the
   number of shares held. There is no owner-only mint, asset rescue, strategy
   manager, proxy, upgrade authority, management fee or lending integration.
+  The [separate adapter research layer](adapters/README.md) is not connected
+  to this vault.
 
 The 12-decimal offset uses OpenZeppelin's virtual asset/share accounting:
 
@@ -80,7 +82,8 @@ The only source dependency is OpenZeppelin Contracts 5.4.0, pinned as a Git
 submodule at commit `c64a1edb67b6e3f4a15cca8909c9482ad33a02b0`. Do not
 use `git submodule update --remote` to upgrade it implicitly. The source
 paths and contract code are unchanged. The compilation entry point imports
-both contracts from their original paths without redeclaring them.
+both contracts from their original paths without redeclaring them and the
+abstract adapter interface/base.
 
 After the compiler and dependencies are installed, run offline if desired:
 
@@ -102,15 +105,19 @@ bookkeeping tests and eight deterministic vault scenarios covering metadata,
 permissions, events, all four ERC-4626 operations, transfers, gains, losses,
 rounding and donation attacks. Two additional bounded fuzz tests verify
 conservation of assets and share accounting (512 runs per test, fixed seed).
+The independent adapter suite adds 13 deterministic scenarios and two bounded
+fuzz tests (512 runs each). Overall: 28 tests including four fuzz tests.
 This is not a full invariant suite, a security audit or an ERC-4626
 conformance certification. Updating dependencies and reviewing native tools
 remain necessary despite removing the npm dependency graph.
 
 ## Next steps / launch gates
 
-See [VISION.md](../VISION.md). The next phase is an adapter interface and mock
-strategies, followed by verified protocol-specific adapters and configurable
-fixed allocation targets; only later dynamic optimization. Before any real
+See [VISION.md](../VISION.md). The separate adapter interface, base and mock
+position are implemented for local tests only; the next phase is a treasury
+manager with fixed configurable allocation targets and mock position integration,
+followed by verified protocol-specific adapters; only later dynamic optimization.
+Before any real
 funds, review accounting, liquidity, blocked transfers, slippage, adversarial
 behavior, position caps, emergency exit, monitoring and independent audit.
 No deployment script or mainnet addresses are included in this milestone.
