@@ -4,6 +4,8 @@ A standalone, static, read-only browser application for the 0.44.0
 TreasuryObservatory. No runtime npm package, framework, PHP, database server,
 wallet, signing or transaction methods. It does not deploy contracts.
 This is a research tool; no production launch or investment functionality.
+The dashboard permanently displays its non-production status and a link
+to the public GitHub repository. Keep this notice visible while experimental.
 
 ## Local operation (Mac / Linux)
 
