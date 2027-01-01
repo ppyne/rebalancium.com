@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.38.0 (contracts; dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.39.0 (contracts; dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -45,7 +45,9 @@ and an explicit bounded-rounding operator adjustment, with local tests and an
 opt-in Base fork test profile. Version 0.38.0 adds a dedicated
 [Morpho Vault V2 adapter](contracts/adapters/MORPHO-V2.md) for verified Blue
 liquidity routes, independent cap/gate/liquidity calculations and combined
-Prime/High Yield fork tests.
+Prime/High Yield fork tests. Version 0.39.0 adds the
+[Aave V3 supply-only adapter](contracts/adapters/AAVE-V3.md), including index-aware
+capacity, physical and virtual liquidity, and combined Aave/Morpho fork tests.
 The [deployment and operations runbook](contracts/OPERATIONS.md) includes
 a reproducible local Anvil demo. No actual yield or public-chain deployment
 is included; the existing bookkeeping token and dashboard remain unchanged.

@@ -1,4 +1,4 @@
-# Yield adapter interface (0.38.0)
+# Yield adapter interface (0.39.0)
 
 **Local research only.** The mock adapters can now be registered with the
 [Treasury Manager](../treasury/README.md) bound to the managed vault.
@@ -113,3 +113,7 @@ explicit rounding adjustment and fork profile. Morpho Vault V2 cannot use
 the standard ERC-4626 max functions; do not register V2 with the V1 adapter.
 The [separate Morpho V2 adapter](MORPHO-V2.md) uses reviewed Blue route
 capacity, gates and liquidity; tested with both Steakhouse V2 fixtures.
+
+[Aave V3](AAVE-V3.md) uses actual rebasing aToken balances rather than vault
+shares. It adds supply-only integration with reserve/cap and real plus
+virtual-liquidity controls; no borrowing, collateral strategy or rewards.

@@ -1,4 +1,4 @@
-# Fixed-weight Treasury Manager (0.38.0)
+# Fixed-weight Treasury Manager (0.39.0)
 
 **Local/fork research only.** The manager is connected to the managed vault;
 the original accounting vault remains idle-only. No public deployment,
@@ -159,3 +159,7 @@ for rounding-related exit limitations and operational procedure.
 Version 0.38.0 validates two external Morpho V2 positions in one manager
 on a Base fork. See [V2 adapter](../adapters/MORPHO-V2.md) for capacity,
 liquidity, gate and route boundaries. No new manager privileges are added.
+
+Version 0.39.0 verifies a mixed Aave and Morpho V2 treasury on a Base fork,
+without new manager privileges. The [Aave V3 adapter](../adapters/AAVE-V3.md)
+uses actual indexed balances and the existing explicit rounding adjustment.

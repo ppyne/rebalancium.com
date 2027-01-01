@@ -1,4 +1,4 @@
-# Rebalancium smart contracts (0.38.0)
+# Rebalancium smart contracts (0.39.0)
 
 **Local research prototype only. No live deployment, lending, actual yield,
 third-party capital or investment offering.** The managed vault aggregates its cash and treasury positions in local and fork tests.
@@ -108,10 +108,10 @@ The independent adapter suite adds 13 deterministic scenarios and two bounded
 fuzz tests (512 runs each). The [Treasury Manager](treasury/README.md) adds 16 deterministic
 scenarios and four bounded fuzz tests. The managed vault adds eight deterministic
 scenarios and two fuzz tests. The Morpho V1 adapter adds seven tests including
-one fuzz test. The V2 adapter adds eight tests including one fuzz test. Overall: 73 tests
-including twelve fuzz tests (512 runs per test by default; 49,152 expanded
+one fuzz test. The V2 adapter adds eight tests including one fuzz test. The Aave adapter adds eleven tests including two fuzz tests. Overall: 84 tests
+including fourteen fuzz tests (512 runs per test by default; 57,344 expanded
 fuzz cases at 4,096 runs each). A separate opt-in Base fork profile is not
-included in the offline count; all five fork scenarios passed at block
+included in the offline count; all seven fork scenarios passed at block
 77975036.
 This is not a full invariant suite, a security audit or an ERC-4626
 conformance certification. Updating dependencies and reviewing native tools
@@ -176,3 +176,7 @@ The included script deploys mocks only to disposable local Anvil.
 Morpho V2 uses conservative independent capacity and liquidity calculations
 rather than its zero ERC-4626 max functions. See the [V2 adapter specification](adapters/MORPHO-V2.md)
 and [fork operations](OPERATIONS.md#base-v2-fork-research-0380).
+
+The [Aave V3 adapter](adapters/AAVE-V3.md) supplies USDC without borrowing or
+leverage and values actual indexed aToken balances, not ERC-4626 conversions.
+It is tested alone and simultaneously with Morpho V2 on the Base fork.

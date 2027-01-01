@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.39.0 - 2027-01-01
+
+- Add Aave V3 Origin supply-only yield adapter for a reviewed six-decimal
+  reserve: actual indexed aToken NAV, scaled units, reserve-state/cap checks,
+  accrued treasury and conservative pending debt interest, physical and
+  virtual liquidity, exact transfers and temporary approvals. No borrowing;
+  disable collateral upon supply and reject account borrowing flags.
+- Preserve ordinary strict NAV checks and existing bounded operator rounding
+  adjustment. Reject unsupported stable debt, identity or quote failures.
+- Add eleven local tests (two fuzz tests); all 84 local tests pass with 4,096
+  runs per fuzz test (57,344 cases). Add two Base fork tests for real Aave and
+  combined Aave/Morpho V2 supply, time-warp accrual and exact holder exit.
+  All seven fork tests pass at Base block 77975036. No public deployment,
+  real funds, borrowing, rewards or investment recommendation.
+- Document the contract, reserve semantics, deployment and operation.
+
 ## 0.38.0 - 2027-01-01
 
 - Add a dedicated Morpho Vault V2 yield adapter for reviewed Blue market

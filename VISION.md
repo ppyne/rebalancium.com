@@ -23,7 +23,9 @@ with real share valuation, conservative max quotes and bounded operator
 rounding adjustments (strict regular exits unchanged). A separate Base
 fork test profile is included. Version 0.38.0 adds a dedicated V2 adapter
 for reviewed Blue liquidity routes, independent cap/gate/liquidity checks
-and combined Prime Instant/High Yield Instant Base fork validation. General
+and combined Prime Instant/High Yield Instant Base fork validation. Version
+0.39.0 adds Aave V3 Origin supply-only integration and combined Aave/Morpho
+NAV verification on a Base fork. General
 slippage, unsupported V2 route types, production governance and audit remain open.
 
 ## Investment thesis

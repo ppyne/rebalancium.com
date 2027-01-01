@@ -1,4 +1,4 @@
-# Contract deployment and operations (0.38.0)
+# Contract deployment and operations (0.39.0)
 
 **Local research only.** This runbook deploys mock contracts on a disposable
 Anvil chain. No real USDC, live RPC, wallet keys, real protocol adapters or
@@ -16,6 +16,7 @@ account is public and must never be funded on a real network.
 | `TreasuryManager` | `(asset, managedVault)` | Fixed allocation registry, idle liquidity and NAV; only vault may mutate |
 | `IYieldAdapter` | none | Interface, not deployable |
 | `BaseYieldAdapter` | `(asset, manager)` | Abstract exact-transfer adapter, not deployable |
+| `AaveV3YieldAdapter` | `(asset, manager, pool, aToken)` | Fork-only Aave V3 Origin supply adapter, no borrowing |
 | `MorphoV2YieldAdapter` | `(asset, manager, vaultV2, reviewedAdapter)` | Fork-only V2 with reviewed Blue liquidity route |
 | `MorphoV1YieldAdapter` | `(asset, manager, externalVault)` | Fork-only concrete ERC-4626 V1/V1.1 adapter; not part of local mock demo |
 | `MockYieldAdapter` | `(asset, manager)` | Test position; deploy three instances; deployer is simulator |
@@ -351,3 +352,73 @@ the vault. The V2 route/cap/gate calculation does not allow arbitrary
 adapters or force deallocation. Treat changed/unavailable routes, unexpected
 gates, valuation failures and insufficient liquid backing as incident
 conditions; pause new investment and recall available idle liquidity.
+
+## Base Aave V3 fork research (0.39.0)
+
+The Aave V3 adapter uses actual rebasing aUSDC balance, rather than external
+ERC-4626 shares. It is supply-only; automatically enabled collateral is
+disabled and user borrowing bits must be zero. Supply limits include accrued
+treasury shares and a conservative upper bound on pending variable-debt
+interest. Available withdrawals are bounded by actual and virtual underlying
+cash and the account claim. A frozen reserve permits withdrawals; a paused
+or inactive reserve does not permit protocol withdrawals.
+
+```sh
+make test-contracts
+forge test --root contracts --offline --fuzz-runs 4096
+export BASE_RPC=https://mainnet.base.org
+export BASE_BLOCK=77975036
+FOUNDRY_PROFILE=fork forge test --root contracts --offline \
+  --fork-url "$BASE_RPC" --fork-block-number "$BASE_BLOCK" -vv
+# Aave-only and Aave/Morpho combined:
+FOUNDRY_PROFILE=fork forge test --root contracts --offline \
+  --fork-url "$BASE_RPC" --fork-block-number "$BASE_BLOCK" \
+  --match-contract 'Aave.*ForkTest' -vv
+```
+
+All seven fork tests passed at the reference block on Foundry 1.7.1.
+The Aave-only test deposits synthetic local USDC, supplies 50, recalls 10,
+pays a holder withdrawal, and advances local time seven days in a separate
+test call; the combined test supplies 40 USDC to each of Aave and Morpho V2.
+The Aave-only NAV increases from 89.999999 to 90.027660 USDC on the fork,
+and combined NAV from 99.999998 to 100.060208 USDC, with unchanged scaled
+aToken units/external shares/rUSDC supply. Actual income is zero; frozen-state
+time travel is not a forecast. Never broadcast to BASE_RPC.
+
+### Aave manual deployment/configuration on an isolated local fork
+
+Use the loopback RPC wrappers in the manual procedure, not a live endpoint.
+Deploy the managed vault and Treasury Manager first; deploy
+`adapters/AaveV3YieldAdapter.sol:AaveV3YieldAdapter` with
+`(asset, manager, pool, aToken)` constructor arguments. Verify the pool and
+aToken addresses against the [Aave adapter specification](adapters/AAVE-V3.md),
+including current proxy implementations and reserve configuration.
+The contract uses a six-decimal asset, modern Origin virtual-balance and
+reserve interfaces, and no stable debt. Check identities and limits:
+
+```sh
+# A is the newly deployed adapter. POOL and ATOKEN are the external contracts.
+call "$POOL" 'getReserveAToken(address)(address)' "$TOKEN"
+call "$POOL" 'getVirtualUnderlyingBalance(address)(uint128)' "$TOKEN"
+call "$A" 'pool()(address)'
+call "$A" 'aToken()(address)'
+call "$A" 'asset()(address)'
+call "$A" 'vault()(address)'
+call "$A" 'positionScaledBalance()(uint256)'
+call "$A" 'totalAssets()(uint256)'
+call "$A" 'maxDeposit()(uint256)'
+call "$A" 'maxWithdraw()(uint256)'
+call "$POOL" 'getUserConfiguration(address)(uint256)' "$A"
+```
+
+Register an empty adapter through the managed vault's configuration and
+fund the manager with synthetic fork USDC. The existing `adjustTreasuryPosition`
+operator path supports exact underlying movements with rounding drift at most
+two raw units per call. Check post-supply user configuration: borrowing bits
+and the supplied reserve collateral bit must be clear. Use manager idle
+recovery to position cash before holder exits if strict liquidation would
+incur rounding drift. Monitor AaveSupplied/AaveWithdrawn, manager
+PositionAdjusted and the usual share events. Review status changes, caps,
+liquidity, implementation upgrades, index/accounting discrepancies, governance
+and reserve health before any future live integration. No production action
+or investment advice is implied by these instructions.

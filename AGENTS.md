@@ -50,3 +50,8 @@
 - For V2, allow only independently verified Blue liquidity routes or idle-only;
   use cap IDs, gate checks and actual exit-market liquidity. Do not guess
   capacity or force-deallocate. Test V2 accrual across separate transactions.
+
+- Aave V3 integration is supply-only, without debt delegation or borrowing;
+  verify reserve and aToken identity, borrowing bits, disable supplied
+  collateral, respect physical/virtual liquidity and accrued supply caps.
+  No assumption that aToken/pool proxies are immutable implementations.
