@@ -1,7 +1,7 @@
-# Rebalancium smart contracts (0.36.0)
+# Rebalancium smart contracts (0.37.0)
 
 **Local research prototype only. No live deployment, lending, actual yield,
-third-party capital or investment offering.** The managed vault aggregates its cash and simulated treasury positions.
+third-party capital or investment offering.** The managed vault aggregates its cash and treasury positions in local and fork tests.
 See the [deployment and operations runbook](OPERATIONS.md). Do not send real funds.
 
 ## Three distinct contracts
@@ -107,8 +107,11 @@ conservation of assets and share accounting (512 runs per test, fixed seed).
 The independent adapter suite adds 13 deterministic scenarios and two bounded
 fuzz tests (512 runs each). The [Treasury Manager](treasury/README.md) adds 16 deterministic
 scenarios and four bounded fuzz tests. The managed vault adds eight deterministic
-scenarios and two fuzz tests. Overall: 58 tests including ten fuzz tests
-(512 runs per test by default; 40,960 expanded fuzz cases at 4,096 runs each).
+scenarios and two fuzz tests. The Morpho V1 adapter adds seven tests including
+one fuzz test. Overall: 65 tests including eleven fuzz tests (512 runs per test
+by default; 45,056 expanded fuzz cases at 4,096 runs each). A separate,
+opt-in Base fork profile is not included in the offline count; both fork
+scenarios passed at Base block 77975036.
 This is not a full invariant suite, a security audit or an ERC-4626
 conformance certification. Updating dependencies and reviewing native tools
 remain necessary despite removing the npm dependency graph.
@@ -134,6 +137,7 @@ mints shares nor changes total NAV in this exact-transfer mock model.
 | `configureTreasury(allocations,idleBps)` | Operator; replace permitted registry and targets |
 | `fundTreasury(assets)` | Operator, unpaused; transfer vault idle with exact temporary approval |
 | `rebalanceTreasury()` | Operator, unpaused; rebalance without changing aggregate NAV |
+| `adjustTreasuryPosition(index,assets,invest,maxDrift)` | Operator; explicit raw-unit rounding adjustment (maximum 2); exits permitted paused |
 | `recallTreasuryLiquidity(assets)` | Operator, including paused; recall exact liquid backing to vault |
 | `recoverTreasuryIdle(assets)` | Operator, including failed quotes; recover known manager cash only |
 | `setPaused(bool)` | Operator; blocks new issuance, funding and rebalance, not holder exits |
@@ -149,16 +153,19 @@ max methods return zero rather than accepting stale prices. This is an
 availability tradeoff, not full ERC-4626 conformance. Zero-value share
 redemptions can burn shares for zero assets; new issuance is blocked when
 NAV is zero and shares remain outstanding. The 12-digit offset can leave
-dust and affect loss allocation. No slippage bounds, real adapter, keeper,
-operator rotation, upgrade, rescue receiver or live deployment exist.
+dust and affect loss allocation. The Morpho V1 adapter adds an explicit
+operator-only rounding adjustment; normal shareholder operation remains strict.
+General slippage bounds, keeper, operator rotation, upgrade, rescue receiver
+and live deployment do not exist.
 Adapters must be trusted, not merely ABI-compatible.
 
 ## Next steps / launch gates
 
 See [VISION.md](../VISION.md), [adapter specification](adapters/README.md),
 [manager specification](treasury/README.md) and [operating runbook](OPERATIONS.md).
-The next phase is individually verified protocol-specific adapters and
-fork tests; only later dynamic optimization. Before real funds, review
+See the [Morpho V1 adapter guide](adapters/MORPHO.md) for the first
+protocol-specific adapter, rounding limits and opt-in fork tests. Morpho V2
+requires its own capacity/gate policy; dynamic optimization comes later. Before real funds, review
 accounting, liquidity, blocked transfers, slippage, adversarial behavior,
 operator governance, emergency exit, monitoring and independent audit.
 The included script deploys mocks only to disposable local Anvil.

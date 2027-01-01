@@ -1,11 +1,9 @@
-# Fixed-weight Treasury Manager (0.36.0)
+# Fixed-weight Treasury Manager (0.37.0)
 
-**Local research prototype only.** `TreasuryManager.sol` is independent of
-`RUSDCVault.sol`; the existing ERC-4626 accounting vault has no manager link
-and still holds idle assets. No real protocol, deployment, share issuance,
-public investment product, oracle-driven signals or automated keeper is
-implemented here. The test controller is a deliberately unrestricted harness,
-not a production vault. Use mock tokens and positions only.
+**Local/fork research only.** The manager is connected to the managed vault;
+the original accounting vault remains idle-only. No public deployment,
+actual funds, public investment product, oracle-driven signals or keeper.
+See [operations](../OPERATIONS.md) and [Morpho guide](../adapters/MORPHO.md).
 
 ## Identity and authority
 
@@ -143,5 +141,17 @@ available as a known-cash recovery path even if adapter quotes fail.
 
 The managed vault tests cover these calls, share pricing, illiquidity,
 rollback and paused emergency operation. For deployment and usage see the
-[operations runbook](../OPERATIONS.md). Real adapters and independent audit
-remain prerequisites for any live funds.
+[operations runbook](../OPERATIONS.md). Protocol-specific review, complete production exit policy and independent
+audit remain prerequisites for any live funds.
+
+## Explicit rounding adjustment (0.37.0)
+
+`adjustPosition(index,assets,invest,maxDrift)` is callable only by the bound
+vault. The operator invokes `adjustTreasuryPosition` on the managed vault.
+The requested tolerance cannot exceed 2 raw asset units. Investment respects
+registered targets/caps and cash reserve. Exit respects reported value and
+liquidity and returns proceeds to manager idle. Exact underlying movements,
+unchanged other positions and absolute aggregate/position NAV drift are
+checked; `PositionAdjusted` records before/after NAV. Ordinary rebalance and
+holder exits remain exact. See [Morpho documentation](../adapters/MORPHO.md)
+for rounding-related exit limitations and operational procedure.

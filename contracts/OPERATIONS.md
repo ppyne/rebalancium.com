@@ -1,4 +1,4 @@
-# Contract deployment and operations (0.36.0)
+# Contract deployment and operations (0.37.0)
 
 **Local research only.** This runbook deploys mock contracts on a disposable
 Anvil chain. No real USDC, live RPC, wallet keys, real protocol adapters or
@@ -16,6 +16,7 @@ account is public and must never be funded on a real network.
 | `TreasuryManager` | `(asset, managedVault)` | Fixed allocation registry, idle liquidity and NAV; only vault may mutate |
 | `IYieldAdapter` | none | Interface, not deployable |
 | `BaseYieldAdapter` | `(asset, manager)` | Abstract exact-transfer adapter, not deployable |
+| `MorphoV1YieldAdapter` | `(asset, manager, externalVault)` | Fork-only concrete ERC-4626 V1/V1.1 adapter; not part of local mock demo |
 | `MockYieldAdapter` | `(asset, manager)` | Test position; deploy three instances; deployer is simulator |
 | `src/Contracts.sol` | none | Import-only compilation entry point, not deployable |
 
@@ -189,12 +190,99 @@ commands are not safe execution recipes for live market conditions.
 
 ## Release and live-deployment gates
 
-This version is a test-only accounting and execution model; simulated gains
-are token minting, not interest. There is no live Base asset, Morpho/Aave/etc.
-adapter, oracle, strategy keeper, dashboard integration or migration.
+The local mock demo is a test-only accounting and execution model; simulated
+gains are token minting, not interest. The V1 adapter and Base fork procedure
+below are research-only; no live deployment, oracle, strategy keeper,
+dashboard integration or migration.
 Before any live deployment: verify network and asset identity, implement
 and review real adapter valuation and liquidity semantics, slippage/rounding
 and asynchronous exits, operator rotation/multisig/governance, independent
 audit, fork and invariant testing, deployment verification, monitoring,
 emergency policy and applicable regulatory requirements. Never deploy mocks
 with actual assets or treat this runbook as live deployment authorization.
+
+## Base fork research (0.37.0)
+
+Reference validation: both fork tests passed at Base block `77975036`
+with Forge 1.7.1 and the Cancun EVM profile. Default offline tests remain
+on Paris. The public RPC may require a different recent block for repeat runs.
+
+No actual assets or public transactions. Run Forge locally; only read-only
+RPC queries leave the machine. The separate profile does not run as part of
+the default offline test suite.
+
+```sh
+make test-contracts
+forge test --root contracts --offline --fuzz-runs 4096
+export BASE_RPC=https://mainnet.base.org
+export BASE_BLOCK=77975036
+# If unavailable on your provider, use a recent block instead:
+# export BASE_BLOCK=$(cast block-number --rpc-url "$BASE_RPC")
+echo "$BASE_BLOCK"
+FOUNDRY_PROFILE=fork forge test --root contracts --offline \
+  --fork-url "$BASE_RPC" --fork-block-number "$BASE_BLOCK" -vv
+```
+
+Record the exact block number and use it to reproduce a result. An archive
+RPC may be required for older state; public RPCs can throttle or reject
+fork queries. If needed replace BASE_RPC locally with your own read-only
+provider URL; never put API keys into Git or logs. Do not use any wallet key,
+`--broadcast` or `cast send` pointing at BASE_RPC.
+
+At the reference block a seven-day local time advance after the 10-USDC exit
+changed the aggregate NAV from 89.999999 to 90.030897 mock/fork USDC while
+external and rUSDC share counts stayed unchanged. No public chain state changed;
+this is not a forecast or actual earnings.
+
+The profile tests address/asset identity, a 100-USDC synthetic balance on
+the local fork, managed investment and withdrawal against Steakhouse Prime
+USDC V1, and the zero-max behavior of Prime Instant V2. The test discovers
+and sets only its own USDC balance slot on the fork; this is a test-only
+state override, not genuine USDC issuance and does not change public state.
+The pinned addresses are reference fixtures, not investment recommendations.
+The V1 fork must have adequate deposit capacity and liquidity at the chosen
+block; a failure is meaningful and must not be hidden.
+
+| Fixture | Base address |
+| --- | --- |
+| Native USDC | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` |
+| Steakhouse Prime USDC V1 | `0xBEEFE94c8aD530842bfE7d8B397938fFc1cb83b2` |
+| Steakhouse Prime Instant V2 (negative compatibility check) | `0xbeef0e0834849aCC03f0089F01f4F1Eeb06873C9` |
+
+For future local Anvil fork experiments, start Anvil with a pinned
+`--fork-url "$BASE_RPC" --fork-block-number "$BASE_BLOCK" --host 127.0.0.1
+--port 18545`. All deployment and transaction RPC traffic must target the
+loopback endpoint exclusively. The existing mock demo expects chain ID
+31337 and does not deploy the Morpho adapter. The fork test above is the
+preferred reproducible validation without an unlocked account or real key.
+
+### Manual configuration on a disposable fork
+
+After deploying the managed vault and manager, deploy
+`adapters/MorphoV1YieldAdapter.sol:MorphoV1YieldAdapter` with
+constructor arguments `(asset, manager, externalVault)` (all addresses).
+Confirm `asset()`, `vault()`, `morpho()`, `positionShares()`,
+`totalAssets()`, `maxDeposit()` and `maxWithdraw()`; authenticate the
+external contract and verify the intended Base block, asset, implementation,
+limits and underlying risks before registering. Configure the empty adapter
+in the manager allowlist using the vault as described above; note its index.
+Use only synthetic fork funds. From the local unlocked operator, with the
+local `send` / `call` wrappers above (not a public endpoint):
+
+```sh
+# Example index 0, 50 USDC, invest, tolerance 2 raw units
+send "$VAULT" 'adjustTreasuryPosition(uint256,uint256,bool,uint256)' 0 50000000 true 2
+call "$VAULT" 'totalAssets()(uint256)'
+call "$MANAGER" 'allocation(uint256)((address,uint16,uint256))' 0
+# Liquidate 10 USDC to manager idle and move it to vault cash.
+send "$VAULT" 'adjustTreasuryPosition(uint256,uint256,bool,uint256)' 0 10000000 false 2
+send "$VAULT" 'recoverTreasuryIdle(uint256)' 10000000
+```
+
+Use the precise amounts that fit current position, cap, idle target and
+liquidity. Operator-only adjustments emit the manager's PositionAdjusted
+event and reflect actual NAV. A tolerance of 2 is a maximum per call, not
+a fee or guaranteed execution. Standard rebalances and holder exits retain
+exact-NAV checks and can revert when using a rounding external position.
+Pre-position idle cash for exits. For full specification and V2 limits see
+[the Morpho adapter guide](adapters/MORPHO.md).

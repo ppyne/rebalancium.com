@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.37.0 - 2027-01-01
+
+- Add a dedicated Morpho V1/V1.1 ERC-4626 adapter with immutable identity,
+  actual share NAV, conservative liquidity, exact token movement and
+  temporary approvals; V2 max functions are not compatible.
+- Add explicit operator-only position adjustment within target/caps and
+  liquidity, bounded by two raw underlying units per call. True NAV is
+  preserved as reported, other positions unchanged, no arbitrary receiver.
+  Ordinary rebalance and shareholder exit paths retain exact checks.
+- Add seven local tests (one fuzz test); all 65 tests pass with 4,096 runs
+  per fuzz test (45,056 fuzz cases). Add an opt-in Base fork test profile,
+  synthetic local balances and V1/V2 identity and compatibility tests.
+  Both fork tests pass at Base block 77975036 (Cancun execution profile),
+  including a seven-day local time advance with actual external accrual and
+  unchanged share counts.
+- Document operator workflow, limits, and fork procedure. No live deployment
+  or funds, no V2 execution support.
+
 ## 0.36.0 - 2027-01-01
 
 - Add a distinct ManagedRUSDCVault integrating ERC-4626 share valuation with

@@ -16,6 +16,7 @@ contract TreasuryManager is ReentrancyGuard {
 
     uint256 public constant BPS = 10_000;
     uint256 public constant MAX_ADAPTERS = 8;
+    uint256 public constant MAX_ROUNDING_DRIFT = 2; // raw asset units, per explicit adjustment
     IERC20 public immutable asset;
     address public immutable vault;
     uint16 public idleWeightBps = uint16(BPS);
@@ -51,12 +52,15 @@ contract TreasuryManager is ReentrancyGuard {
     error UnexpectedAssetDelta();
     error UnexpectedPositionDelta(address adapter);
     error UnexpectedNAV();
+    error InvalidAdjustment();
+    error RoundingDriftExceeded();
 
     event AllocationConfigured(address indexed adapter, uint16 weightBps, uint256 cap);
     event ConfigurationUpdated(uint256 indexed nonce, uint16 idleWeightBps, uint256 count);
     event Funded(uint256 assets);
     event IdleReturned(uint256 assets);
     event LiquidityReturned(uint256 assets, uint256 liquidated);
+    event PositionAdjusted(address indexed adapter, bool invest, uint256 assets, uint256 navBefore, uint256 navAfter);
     event Rebalanced(uint256 totalAssets, uint256 idleAssets, uint256 withdrawn, uint256 deposited, bool effectiveTargetsMet);
 
     constructor(IERC20 asset_, address vault_) {
@@ -211,6 +215,52 @@ contract TreasuryManager is ReentrancyGuard {
             if (finish.positions[i] != start.targets[i]) effectiveTargetsMet = false;
         }
         emit Rebalanced(finish.total, finish.idle, withdrawn, deposited, effectiveTargetsMet);
+    }
+
+    /// @notice Explicit per-position adjustment for ERC-4626 integer rounding.
+    /// @dev Strict ordinary rebalance and shareholder withdrawal paths are unchanged.
+    ///      Only the vault may call; the operator sets an absolute raw-unit
+    ///      tolerance <= 2. No hidden accounting correction or arbitrary recipient.
+    ///      An exit leaves proceeds idle here for subsequent exact vault recall.
+    function adjustPosition(uint256 index, uint256 assets, bool invest, uint256 maxDrift)
+        external onlyVault nonReentrant returns (uint256 beforeNAV, uint256 afterNAV)
+    {
+        if (assets == 0 || index >= allocations.length || maxDrift > MAX_ROUNDING_DRIFT) revert InvalidAdjustment();
+        Snapshot memory start = _snapshot();
+        IYieldAdapter adapter = allocations[index].adapter;
+        uint256 beforeIdle = start.idle;
+        uint256 expected;
+        if (invest) {
+            if (start.positions[index] >= start.targets[index] ||
+                assets > start.targets[index] - start.positions[index] ||
+                beforeIdle < start.idleTarget || assets > beforeIdle - start.idleTarget ||
+                assets > adapter.maxDeposit()) revert InvalidAdjustment();
+            expected = start.positions[index] + assets;
+            asset.forceApprove(address(adapter), assets);
+            adapter.deposit(assets);
+            asset.forceApprove(address(adapter), 0);
+            if (asset.balanceOf(address(this)) != beforeIdle - assets ||
+                asset.allowance(address(this), address(adapter)) != 0) revert UnexpectedAssetDelta();
+        } else {
+            if (assets > start.positions[index] || assets > adapter.maxWithdraw()) revert InvalidAdjustment();
+            expected = start.positions[index] - assets;
+            adapter.withdraw(assets);
+            if (asset.balanceOf(address(this)) != beforeIdle + assets) revert UnexpectedAssetDelta();
+        }
+        Snapshot memory finish = _snapshot();
+        for (uint256 i; i < allocations.length; ++i) {
+            if (i != index && finish.positions[i] != start.positions[i])
+                revert UnexpectedPositionDelta(address(allocations[i].adapter));
+        }
+        if (_distance(finish.positions[index], expected) > maxDrift ||
+            _distance(finish.total, start.total) > maxDrift) revert RoundingDriftExceeded();
+        if (invest && finish.positions[index] > allocations[index].cap) revert InvalidAdjustment();
+        emit PositionAdjusted(address(adapter), invest, assets, start.total, finish.total);
+        return (start.total, finish.total);
+    }
+
+    function _distance(uint256 a, uint256 b) private pure returns (uint256) {
+        return a > b ? a - b : b - a;
     }
 
     function _snapshot() private view returns (Snapshot memory s) {

@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.36.0 (contracts; dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.37.0 (contracts; dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -39,8 +39,10 @@ contracts by chain ID and address, never by symbol alone.
 The original experimental [rUSDC ERC-4626 accounting vault](contracts/README.md)
 remains idle-only. Version 0.36.0 introduces `ManagedRUSDCVault.sol`, whose NAV
 includes its cash and the entire [Treasury Manager](contracts/treasury/README.md)
-portfolio. The manager uses fixed capped targets, mock-only
-[yield adapters](contracts/adapters/README.md), and liquidity-aware exits.
+portfolio. The manager uses fixed capped targets and liquidity-aware exits.
+Version 0.37.0 adds a [Morpho V1/V1.1 ERC-4626 adapter](contracts/adapters/MORPHO.md)
+and an explicit bounded-rounding operator adjustment, with local tests and an
+opt-in Base fork test profile. Morpho Vault V2 requires a different adapter.
 The [deployment and operations runbook](contracts/OPERATIONS.md) includes
 a reproducible local Anvil demo. No actual yield or public-chain deployment
 is included; the existing bookkeeping token and dashboard remain unchanged.

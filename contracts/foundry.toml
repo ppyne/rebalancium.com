@@ -14,3 +14,9 @@ ffi = false
 [profile.default.fuzz]
 runs = 512
 seed = "0x726562616c616e6369756d"
+
+# Explicit, opt-in read-only RPC for local fork execution; never broadcasts.
+[profile.fork]
+test = "fork-test"
+
+evm_version = "cancun"

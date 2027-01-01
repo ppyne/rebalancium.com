@@ -112,6 +112,23 @@ contract ManagedRUSDCVault is RUSDCVault, ReentrancyGuard {
         emit TreasuryRebalanced(withdrawn, deposited, effectiveTargetsMet);
     }
 
+    /// @notice Operator-only explicit small-rounding adjustment; exits allowed paused.
+    /// @dev Manager enforces raw-unit bound, caps, cash and registry. The measured
+    ///      NAV change is reflected immediately in share value, never hidden.
+    function adjustTreasuryPosition(uint256 index, uint256 assets, bool invest, uint256 maxDrift)
+        external onlyOperator nonReentrant
+    {
+        _requireTreasury();
+        if (invest && paused) revert VaultPaused();
+        uint256 beforeNAV = _nav();
+        uint256 idle = IERC20(asset()).balanceOf(address(this));
+        accountingBusy = true;
+        (uint256 beforeManager, uint256 afterManager) = treasury.adjustPosition(index, assets, invest, maxDrift);
+        if (beforeNAV != idle + beforeManager || IERC20(asset()).balanceOf(address(this)) != idle ||
+            _nav() != idle + afterManager) revert UnexpectedNAV();
+        accountingBusy = false;
+    }
+
     /// @notice Recall exact available liquidity to this vault. Also permitted paused.
     function recallTreasuryLiquidity(uint256 assets) external onlyOperator nonReentrant {
         _requireTreasury();

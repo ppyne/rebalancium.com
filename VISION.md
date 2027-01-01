@@ -18,8 +18,11 @@ Version 0.36.0 connects a separate managed ERC-4626 vault to that manager:
 share valuation reflects combined vault cash and managed position NAV,
 with conservative liquidity limits and exact atomic exits. The original
 accounting vault stays idle-only. The [local operating runbook](contracts/OPERATIONS.md)
-includes a reproducible Anvil deployment. Real protocol adapters, slippage,
-production governance and audit remain open.
+includes a reproducible Anvil deployment. Version 0.37.0 adds the first protocol-specific adapter for MetaMorpho V1/V1.1,
+with real share valuation, conservative max quotes and bounded operator
+rounding adjustments (strict regular exits unchanged). A separate Base
+fork test profile is included. V2-specific capacity and gates, general
+slippage, production governance and audit remain open.
 
 ## Investment thesis
 

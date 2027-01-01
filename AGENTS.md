@@ -40,3 +40,9 @@
   operations runbook whenever changing contract interfaces or behavior.
   Keep mock deployments strictly on disposable local Anvil. Managed vault NAV
   counts manager NAV once and must never equate unknown valuations with zero.
+
+- Distinguish Morpho V1/V1.1 and V2: do not infer V2 capacity or liquidity
+  from its zero-valued ERC-4626 max functions. Keep the opt-in Base fork
+  profile read-only to the RPC, with synthetic local balances and no broadcast.
+  Preserve strict ordinary NAV checks; explicit operator rounding adjustments
+  are bounded to two raw units per call and report actual NAV.
