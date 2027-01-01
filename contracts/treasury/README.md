@@ -1,4 +1,4 @@
-# Fixed-weight Treasury Manager (0.41.0)
+# Fixed-weight Treasury Manager (0.42.0)
 
 **Local/fork research only.** The manager is connected to the managed vault;
 the original accounting vault remains idle-only. No public deployment,
@@ -173,3 +173,10 @@ Version 0.41.0 validates simultaneous Compound, Spark, Aave and Morpho V2
 positions with aggregate NAV and exact holder withdrawal on a Base fork.
 See the [Compound guide](../adapters/COMPOUND-V3.md). No new manager
 privileges or accounting changes.
+
+Version 0.42.0 validates simultaneous Fluid, Compound, Spark, Aave and
+Morpho V2 positions with aggregate NAV and exact holder withdrawal on a
+Base fork. See the [Fluid guide](../adapters/FLUID.md). No new manager
+privileges or accounting changes. The generic max interface does not
+represent a protocol minimum: below-minimum Fluid investment reverts.
+Shared liquidity, minimum-aware allocation and consolidation are next.

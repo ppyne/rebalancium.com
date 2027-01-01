@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.42.0 - 2027-01-01
+
+- Add Fluid Lending fUSDC adapter: actual share NAV, shared Liquidity
+  identity and physical cash, minimum deposit, withdrawal limit, reviewed
+  Liquidity pause layout and preview-bounded exact cash/share movements.
+  No collateral or separate reward position.
+- Preserve manager/vault strict accounting and bounded operator adjustment.
+  Add nine local tests including one fuzz test: 109 tests passed, including
+  69,632 fuzz cases at 4,096 runs per fuzz test. All thirteen Base fork
+  scenarios pass at block 77975036, including Fluid alone and combined
+  Fluid/Compound/Spark/Aave/Morpho V2 accrual and exact holder exit.
+- Document reviewed fixture, operation, layout compatibility and liquidity
+  limitations. Next phase: consolidation and hardening. No real funds or
+  public deployment.
+
 ## 0.41.0 - 2027-01-01
 
 - Add Compound V3 Comet base-USDC supply-only adapter: actual indexed

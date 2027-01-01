@@ -1,4 +1,4 @@
-# Contract deployment and operations (0.41.0)
+# Contract deployment and operations (0.42.0)
 
 **Local research only.** This runbook deploys mock contracts on a disposable
 Anvil chain. No real USDC, live RPC, wallet keys, real protocol adapters or
@@ -16,6 +16,7 @@ account is public and must never be funded on a real network.
 | `TreasuryManager` | `(asset, managedVault)` | Fixed allocation registry, idle liquidity and NAV; only vault may mutate |
 | `IYieldAdapter` | none | Interface, not deployable |
 | `BaseYieldAdapter` | `(asset, manager)` | Abstract exact-transfer adapter, not deployable |
+| `FluidYieldAdapter` | `(asset, manager, fUSDC, liquidity)` | Fork-only Fluid Lending fUSDC; shared Liquidity |
 | `CompoundV3YieldAdapter` | `(asset, manager, comet)` | Fork-only Comet base-USDC supply adapter; no borrowing |
 | `SparkYieldAdapter` | `(asset, manager, sUSDC)` | Fork-only Spark V1 synchronous USDC savings adapter |
 | `AaveV3YieldAdapter` | `(asset, manager, pool, aToken)` | Fork-only Aave V3 Origin supply adapter, no borrowing |
@@ -530,3 +531,57 @@ PositionAdjusted, residual allowance, NAV and principal; reconcile each
 position. Pause new investment if market configuration or quotes change;
 recall only available liquidity. Never attempt to borrow or add collateral
 to circumvent a liquidity restriction.
+
+## Base Fluid fork research (0.42.0)
+
+See the [Fluid adapter specification](adapters/FLUID.md) for verified fixture,
+minimum deposit, pause layout and shared liquidity constraints. Run only on
+a disposable fork:
+
+```sh
+make test-contracts
+forge test --root contracts --offline --fuzz-runs 4096
+export BASE_RPC=https://mainnet.base.org
+export BASE_BLOCK=77975036
+FOUNDRY_PROFILE=fork forge test --root contracts --offline \
+  --fork-url "$BASE_RPC" --fork-block-number "$BASE_BLOCK" -vv
+# Fluid-only and five-protocol combined tests:
+FOUNDRY_PROFILE=fork forge test --root contracts --offline \
+  --fork-url "$BASE_RPC" --fork-block-number "$BASE_BLOCK" \
+  --match-path 'fork-test/FluidFork.t.sol' -vv
+```
+
+RPC is read-only. Tests credit synthetic local USDC, never broadcast.
+For a manually configured disposable Anvil fork, follow the V1 procedure
+above using `adapters/FluidYieldAdapter.sol:FluidYieldAdapter` and arguments
+`(USDC, MANAGER, FUSDC, LIQUIDITY)`. Verify chain, token, fToken and
+Liquidity configuration/module layout first. Use the local RPC only:
+
+```sh
+FUSDC=0xf42f5795D9ac7e9D757dB633D693cD548Cfd9169
+LIQUIDITY=0x52Aa899454998Be5b000Ad077a46Bbe360F4e497
+# F is the locally deployed adapter.
+cast call --rpc-url "$RPC" "$F" 'fluid()(address)'
+cast call --rpc-url "$RPC" "$F" 'liquidity()(address)'
+cast call --rpc-url "$RPC" "$F" 'asset()(address)'
+cast call --rpc-url "$RPC" "$F" 'vault()(address)'
+cast call --rpc-url "$RPC" "$F" 'positionShares()(uint256)'
+cast call --rpc-url "$RPC" "$F" 'totalAssets()(uint256)'
+cast call --rpc-url "$RPC" "$F" 'minimumDeposit()(uint256)'
+cast call --rpc-url "$RPC" "$F" 'maxDeposit()(uint256)'
+cast call --rpc-url "$RPC" "$F" 'maxWithdraw()(uint256)'
+cast call --rpc-url "$RPC" "$FUSDC" 'getData()(address,address,address,address,address,bool,uint256,uint256,uint256)'
+```
+
+Register the empty adapter via the vault operator, configure weights and
+caps and fund manager. The five-protocol test uses 18% target for each
+protocol and 10% manager cash; each allocation actually invests 17 USDC
+from synthetic 100 USDC to allow raw-unit rounding headroom.
+This is a test configuration only. Confirm sufficient capacity, minimum,
+target and liquidity. Use bounded adjustment up to two raw asset units
+where necessary. Recall to manager idle before `recoverTreasuryIdle`
+and an exact holder exit. Monitor FluidDeposited/FluidWithdrawn,
+PositionAdjusted, residual allowance, NAV and shared cash. A below-minimum
+allocation reverts, not silently redirected. Pause new investment if the
+module layout, rate or liquidity changes unexpectedly. Consolidation and
+hardening precede further protocol integrations or deployment.

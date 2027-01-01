@@ -1,4 +1,4 @@
-# Rebalancium smart contracts (0.41.0)
+# Rebalancium smart contracts (0.42.0)
 
 **Local research prototype only. No live deployment, lending, actual yield,
 third-party capital or investment offering.** The managed vault aggregates its cash and treasury positions in local and fork tests.
@@ -108,10 +108,10 @@ The independent adapter suite adds 13 deterministic scenarios and two bounded
 fuzz tests (512 runs each). The [Treasury Manager](treasury/README.md) adds 16 deterministic
 scenarios and four bounded fuzz tests. The managed vault adds eight deterministic
 scenarios and two fuzz tests. The Morpho V1 adapter adds seven tests including
-one fuzz test. The V2 adapter adds eight tests including one fuzz test. The Aave adapter adds eleven tests including two fuzz tests. The Spark adapter adds seven tests including one fuzz test. The Compound adapter adds nine tests including one fuzz test. Overall: 100 tests
-including sixteen fuzz tests (512 runs per test by default; 65,536 expanded
+one fuzz test. The V2 adapter adds eight tests including one fuzz test. The Aave adapter adds eleven tests including two fuzz tests. The Spark adapter adds seven tests including one fuzz test. The Compound adapter adds nine tests including one fuzz test. The Fluid adapter adds nine tests including one fuzz test. Overall: 109 tests
+including seventeen fuzz tests (512 runs per test by default; 69,632 expanded
 fuzz cases at 4,096 runs each). A separate opt-in Base fork profile is not
-included in the offline count; all eleven fork scenarios passed at block
+included in the offline count; all thirteen fork scenarios passed at block
 77975036.
 This is not a full invariant suite, a security audit or an ERC-4626
 conformance certification. Updating dependencies and reviewing native tools
@@ -189,3 +189,8 @@ The [Compound V3 adapter](adapters/COMPOUND-V3.md) supplies native USDC as
 Comet base asset and prices actual indexed supply claims. Signed principal
 and debt guards prohibit borrowing. The four-protocol fork test verifies
 aggregate NAV and exact holder exit without new manager authority.
+
+The [Fluid fUSDC adapter](adapters/FLUID.md) validates share NAV and shared
+Liquidity, minimum deposit, protocol pause checks and exact underlying
+movements. Five protocol families are now validated together on Base.
+Further adapters are deferred in favor of consolidation and hardening.

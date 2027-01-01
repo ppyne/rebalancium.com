@@ -65,3 +65,8 @@
   can borrow; always enforce the positive claim and check signed principal
   and debt before/after execution. Respect independent pause flags, actual
   cash and principal limits; no collateral strategy, delegation or rewards.
+
+- Fluid Lending fUSDC is supply-only; verify the shared Liquidity identity,
+  storage layout, minimum deposit and protocol withdrawal limits. Bound
+  liquidity by actual shared cash; never assume shared pool capacity is
+  independent. Consolidate and harden before adding more protocol families.

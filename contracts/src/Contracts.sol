@@ -18,3 +18,5 @@ import {AaveV3YieldAdapter} from "../adapters/AaveV3YieldAdapter.sol";
 import {SparkYieldAdapter} from "../adapters/SparkYieldAdapter.sol";
 
 import {CompoundV3YieldAdapter} from "../adapters/CompoundV3YieldAdapter.sol";
+
+import {FluidYieldAdapter} from "../adapters/FluidYieldAdapter.sol";
