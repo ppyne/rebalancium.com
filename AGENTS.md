@@ -88,3 +88,8 @@
   of static configuration. Run its Node unit tests and maintain Apache docs.
   Future signing integration should prioritize direct Ledger, then Ledger
   through Rabby/MetaMask, then standalone extensions.
+
+- Reuse the canonical SVG branding in web/rebalancium.svg and web/rusdc.svg
+  in the standalone Treasury Observatory. Keep its local assets/ copies
+  synchronized and identify managed shares by chain ID and contract address,
+  not exclusively by icon or ticker.

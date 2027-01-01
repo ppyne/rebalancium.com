@@ -6,18 +6,19 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' http: https:; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Rebalancium | Treasury Observatory</title>
+<link rel="icon" type="image/svg+xml" href="assets/rebalancium.svg">
 <link rel="stylesheet" href="css/observatory.css">
 <script type="module" src="js/app.mjs"></script>
 </head>
 <body>
-<header class="top"><div class="brand"><div class="logo">R</div><div><strong>Rebalancium</strong><small>Treasury Observatory</small></div></div><div class="topright"><span class="readonly">● Read only</span><span id="network" class="muted">Not connected</span><button id="settings-toggle" type="button" class="secondary">Settings</button></div></header>
+<header class="top"><div class="brand"><img class="brand-logo" src="assets/rebalancium.svg" width="42" height="42" alt=""><div><strong>Rebalancium</strong><small>Treasury Observatory</small></div></div><div class="topright"><span class="readonly">● Read only</span><span id="network" class="muted">Not connected</span><button id="settings-toggle" type="button" class="secondary">Settings</button></div></header>
 <main>
 <section class="heading"><div><p class="eyebrow">TREASURY / OVERVIEW</p><h1>Treasury Observatory</h1><p class="muted">Net asset value, position exposure and liquidity.</p></div><div class="actions"><button id="refresh" disabled>Refresh</button><button id="export" class="secondary" disabled>Export JSON</button><button id="csv" class="secondary" disabled>Export CSV</button></div></section>
 <section id="settings" class="panel settings"><h2>Connection</h2><form id="config"><label>RPC endpoint<input id="rpcUrl" required placeholder="http://127.0.0.1:18545"></label><label>Expected chain ID<input id="chainId" required inputmode="numeric"></label><label class="wide">Observatory address<input id="observatory" required placeholder="0x…"></label><label>Refresh interval (seconds)<input id="refreshSeconds" type="number" min="5" max="3600" required></label><label>Block selection<select id="blockTag"><option>latest</option><option>safe</option><option>finalized</option></select></label><div class="form-actions"><label class="check"><input id="record" type="checkbox" checked> Record history on this browser</label><button type="submit">Connect</button><button type="button" class="secondary" id="disconnect">Disconnect</button></div></form><p class="note">Use a verified Observatory deployment and a trusted read-only RPC. Do not enter secret API credentials.</p></section>
 <div id="status" role="status" aria-live="polite" class="status">Configure a connection to view the treasury.</div>
 <div class="metrics">
 <article class="panel metric"><span>Total net asset value</span><strong id="nav">—</strong><small>USDC · vault and treasury</small></article>
-<article class="panel metric"><span>rUSDC share value</span><strong id="share">—</strong><small>USDC per share</small></article>
+<article class="panel metric"><span class="token-label"><img src="assets/rusdc.svg" width="24" height="24" alt="">rUSDC share value</span><strong id="share">—</strong><small>USDC per share</small></article>
 <article class="panel metric"><span>Available liquidity</span><strong id="liquid">—</strong><small id="liquid-ratio">Grouped automatic recall</small></article>
 <article class="panel metric"><span>Manager idle cash</span><strong id="idle">—</strong><small id="idle-target">Target —</small></article>
 </div>

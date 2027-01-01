@@ -38,7 +38,7 @@ This is a research tool; no production launch or investment functionality.
 
 ## Apache deployment
 
-Copy only index.html, config.json, css/ and js/ under a document-root
+Copy only index.html, config.json, assets/, css/ and js/ under a document-root
 subdirectory named treasury-observatory (not the whole repository).
 The directory can be served at /treasury-observatory/ or a separate host.
 Use the normal HTTPS virtual host and ensure Apache serves .mjs as
@@ -50,8 +50,14 @@ listing. Example from the repository root, replacing the document root:
 DEST=/path/to/apache/document-root/treasury-observatory
 mkdir -p "$DEST"
 cp treasury-observatory/index.html treasury-observatory/config.json "$DEST/"
-cp -R treasury-observatory/css treasury-observatory/js "$DEST/"
+cp -R treasury-observatory/assets treasury-observatory/css treasury-observatory/js "$DEST/"
 ```
+
+The assets/ directory contains exact copies of web/rebalancium.svg and
+web/rusdc.svg, including the project favicon. Keep them synchronized with
+those original assets. The rUSDC icon identifies the managed vault share
+here; the legacy bookkeeping token shares its symbol, so contract address
+and chain ID remain the authoritative identifiers.
 
 No Apache modules beyond static file serving are required. On an HTTPS
 public site use a compatible HTTPS read RPC or a tightly restricted
