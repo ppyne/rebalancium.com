@@ -1,4 +1,4 @@
-# Contract deployment and operations (0.44.0)
+# Contract deployment and operations (0.47.0)
 
 **Local research only.** This runbook deploys mock contracts on a disposable
 Anvil chain. No real USDC, live RPC, wallet keys, real protocol adapters or
@@ -671,3 +671,15 @@ vault as sole constructor argument (the local demo includes this step).
 See [Treasury Observatory](observatory/README.md) for all fields, validity bits,
 units and read-only JSON client. Persist block-consistent snapshots externally
 for future historical analytics; no APR or yield forecast is implied.
+
+## Local checked Ledger deposits and exits (0.47.0)
+
+Restart a disposable non-forked Anvil chain on port 18545 and rerun the
+local demo, which deploys the updated vault. Do not mix the former vault
+with the new transaction interface. Use `checkedOperationsVersion()` to
+verify the new entry points. Fund a **local-only** research address using
+`bash contracts/script/local-fund-ledger.sh "$LEDGER_ADDRESS" "$TOKEN" "$VAULT"`.
+The script sets the local native balance to one test ETH and mints 100 mock
+USDC. Check the [dashboard operating guide](../treasury-observatory/README.md)
+for exact approval, checked deposit/redeem, separate signature and local
+broadcast. Reject blind signing; hardware Clear Signing is not validated.

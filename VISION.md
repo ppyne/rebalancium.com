@@ -102,6 +102,11 @@ distinguish them and never infer backing from the symbol alone.
   EIP-6963/EIP-1193; handle network/account changes and preserve public
   disconnected observation. Direct Ledger support is an isolated optional
   bundled component, not a mandatory backend.
+- 0.47.0 implements checked deposit and redemption plus local-only experimental
+  transaction preparation, hardware signing adapter and separately confirmed
+  broadcast. Software-signed disposable Anvil round trip passes; physical
+  transaction signing and clear display of custom contract methods remain
+  unverified. Reject blind signing. Public access remains read-only.
 - Subsequent phase: user-initiated ERC-4626 deposit and redemption from
   the connected wallet, initially on disposable Anvil or a test network.
   Verify chain ID and approved deployment identity, asset, decimals,

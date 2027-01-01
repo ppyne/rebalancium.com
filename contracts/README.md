@@ -1,4 +1,4 @@
-# Rebalancium smart contracts (0.44.0)
+# Rebalancium smart contracts (0.47.0)
 
 **Local research prototype only. No live deployment, lending, actual yield,
 third-party capital or investment offering.** The managed vault aggregates its cash and treasury positions in local and fork tests.
@@ -209,3 +209,13 @@ cash-flow P/L are exposed with availability masks. No historical APY,
 keeper or dashboard integration exists yet. The local demo also prints JSON.
 See [operations](OPERATIONS.md) for separated roles and incident recovery.
 All modified contracts require coherent redeployment; optimizer enabled (200 runs).
+
+## Checked holder operations (0.47.0)
+
+`depositChecked(assets,minShares,deadline)` deposits to its caller and
+`redeemChecked(shares,minAssets,deadline)` redeems caller-owned shares to
+its caller. Positive inputs and minimum output, absolute chain timestamp
+and existing ERC-4626 rules are checked atomically; failed minimum reverts
+all movement. Standard ERC-4626 functions are unchanged. The version marker
+`checkedOperationsVersion()` returns 1. Redeploy coherently on disposable
+Anvil; no migration or live deployment. See the [local transaction guide](../treasury-observatory/README.md).

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.47.0 - 2027-01-01
+
+- Add self-recipient checked ERC-4626 deposit and redeem with positive minimum output and deadline, preserving existing NAV, reentrancy and liquidity checks.
+- Add a local-only Ledger transaction panel: prepare, simulate, review, sign, verify recovered account and exact payload, separately broadcast and query receipt.
+- Restrict execution to HTTP localhost and non-forked Anvil chain 31337 at 127.0.0.1:18545; no public signing support.
+- Add disposable account funding script, contract tests, transaction codec tests and software-signed local round trip.
+- Custom contract Clear Signing and physical hardware signing remain unverified; do not enable blind signing. No live funds or migration.
+
 ## 0.46.0 - 2027-01-01
 
 - Add optional direct Ledger USB address verification using pinned official DMK, WebHID transport and Ethereum signer SDKs.

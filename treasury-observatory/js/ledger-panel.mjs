@@ -1,8 +1,9 @@
 import {validateDerivationPath} from './ledger-core.mjs';
 import {readAccount} from './ledger-balances.mjs';
 import {formatUnits} from './analytics.mjs';
+import {initTradePanel,updateTradeState,tradeBusy} from './trade-panel.mjs';
 const $=id=>document.getElementById(id);
-let sdk,account=null,context=null,controller=null,reading=false,generation=0;
+let sdk,account=null,accountPath=null,context=null,controller=null,reading=false,generation=0;
 function message(s,kind=''){const e=$('ledger-status');e.textContent=s;e.className='ledger-status '+kind;}
 function controls(){
   $('ledger-connect').disabled=!sdk||!!controller;
@@ -10,12 +11,13 @@ function controls(){
   $('ledger-forget').disabled=!account;
   $('ledger-balances').disabled=!account||!context||reading||!!controller;
   $('ledger-path').disabled=!!controller;
+  updateTradeState({sdk,account,context,path:accountPath});
 }
 function clearBalances(){
   for(const id of ['ledger-usdc','ledger-rusdc','ledger-value','ledger-redeem','ledger-withdraw','ledger-allowance','ledger-native'])$(id).textContent='—';
   $('ledger-block').textContent='No account balance observation.';
 }
-function forget(){generation++;account=null;reading=false;$('ledger-address').textContent='No address verified';clearBalances();controls();}
+function forget(){generation++;account=null;accountPath=null;reading=false;$('ledger-address').textContent='No address verified';clearBalances();controls();}
 export function setLedgerContext(config,s){
   const old=context;
   context=config&&s?{config,s}:null;
@@ -34,9 +36,9 @@ async function loadSDK(){
   controls();
 }
 export function initLedgerPanel(){
-  clearBalances();controls();void loadSDK();
+  initTradePanel();clearBalances();controls();void loadSDK();
   $('ledger-connect').addEventListener('click',async()=>{
-    if(!sdk||controller)return;
+    if(!sdk||controller||tradeBusy())return;
     const path=$('ledger-path').value.trim();
     try{validateDerivationPath(path);}catch(e){message(e.message,'error');return;}
     forget();const active=new AbortController();controller=active;controls();
@@ -45,13 +47,13 @@ export function initLedgerPanel(){
       // Call synchronously inside this user gesture before any await.
       const address=await sdk.readLedgerAddress(path,{signal:active.signal,onStatus:s=>message(s)});
       if(active.signal.aborted)throw Error('Connection canceled.');
-      account=address;$('ledger-address').textContent=address;
+      account=address;accountPath=path;$('ledger-address').textContent=address;
       message('Address confirmed on Ledger. Device session released by the app; address retained only in this page.','ok');
     }catch(e){message(e.message||'Ledger connection failed.','error');}
     finally{clearTimeout(timeout);controller=null;controls();}
   });
   $('ledger-cancel').addEventListener('click',()=>{controller?.abort();message('Canceling Ledger operation…');});
-  $('ledger-forget').addEventListener('click',()=>{forget();message('Public address removed from this page.');});
+  $('ledger-forget').addEventListener('click',()=>{if(tradeBusy())return;forget();message('Public address removed from this page.');});
   $('ledger-balances').addEventListener('click',async()=>{
     if(!account||!context||reading||controller)return;
     const t=++generation,ctx=context,who=account;reading=true;clearBalances();controls();

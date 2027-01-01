@@ -37,6 +37,9 @@ contract ManagedRUSDCVault is RUSDCVault, ReentrancyGuard {
     error InvalidReceiver();
     error UnexpectedAssetDelta();
     error UnexpectedNAV();
+    error ExpiredTransaction();
+    error MinimumOutputNotMet();
+    error InvalidCheckedAmount();
 
     event ExecutionOperatorChanged(address indexed previous, address indexed current);
     event GuardianChanged(address indexed previous, address indexed current);
@@ -258,6 +261,27 @@ contract ManagedRUSDCVault is RUSDCVault, ReentrancyGuard {
     function mint(uint256 shares, address receiver) public override nonReentrant returns (uint256) { return super.mint(shares, receiver); }
     function withdraw(uint256 assets, address receiver, address owner) public override nonReentrant returns (uint256) { return super.withdraw(assets, receiver, owner); }
     function redeem(uint256 shares, address receiver, address owner) public override nonReentrant returns (uint256) { return super.redeem(shares, receiver, owner); }
+
+    /// @notice Version marker for clients requiring atomic minimum-output protection.
+    function checkedOperationsVersion() external pure returns (uint256) { return 1; }
+
+    /// @notice Deposit exact assets and receive at least minShares, only to the caller.
+    /// @dev The existing ERC-4626 deposit accounting and reentrancy guard are preserved.
+    function depositChecked(uint256 assets, uint256 minShares, uint256 deadline) external nonReentrant returns (uint256 shares) {
+        if (block.timestamp > deadline) revert ExpiredTransaction();
+        if (assets == 0 || minShares == 0) revert InvalidCheckedAmount();
+        shares = super.deposit(assets, msg.sender);
+        if (shares < minShares) revert MinimumOutputNotMet();
+    }
+
+    /// @notice Redeem caller-owned shares for at least minAssets, only to the caller.
+    /// @dev The existing ERC-4626 liquidity limits and exact recall are preserved.
+    function redeemChecked(uint256 shares, uint256 minAssets, uint256 deadline) external nonReentrant returns (uint256 assets) {
+        if (block.timestamp > deadline) revert ExpiredTransaction();
+        if (shares == 0 || minAssets == 0) revert InvalidCheckedAmount();
+        assets = super.redeem(shares, msg.sender, msg.sender);
+        if (assets < minAssets) revert MinimumOutputNotMet();
+    }
 
     function _deposit(address caller, address receiver, uint256 assets, uint256 shares) internal override {
         _requireTreasury();

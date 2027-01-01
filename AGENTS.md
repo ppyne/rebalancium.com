@@ -99,3 +99,10 @@
   in 0.46.0; never request secrets, sign messages, approve or broadcast.
   Pin SDK/build dependencies with the lockfile, audit and review overrides,
   and require physical hardware validation before expanding functionality.
+
+- 0.47.0 local transaction research is separate from public read-only monitoring.
+  Restrict transaction execution to disposable non-forked Anvil on loopback.
+  Require atomic minimum-output/deadline protection, exact allowance, verified
+  recovered signer and reviewed payload, separate signing/broadcast and receipt.
+  Never require blind signing; custom contract Clear Signing and physical
+  hardware validation are release gates. No real funds.

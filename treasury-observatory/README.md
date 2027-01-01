@@ -1,9 +1,8 @@
-# Treasury Observatory Dashboard 0.46.0
+# Treasury Observatory Dashboard 0.47.0
 
-A standalone, static, read-only browser application for the 0.44.0
-TreasuryObservatory. No mandatory runtime npm package, framework, PHP or database server.
-Optional locally bundled Ledger USB address verification is read-only;
-there are no signing or transaction methods exposed by the UI. It does not deploy contracts.
+A standalone static browser application for TreasuryObservatory, with read-only public monitoring and optional local Anvil transaction research. No mandatory runtime npm package, framework, PHP or database server.
+Optional locally bundled Ledger USB address verification remains read-only.
+A separate local-only experimental transaction panel requires the 0.47.0 checked vault. It does not deploy contracts.
 This is a research tool; no production launch or investment functionality.
 The dashboard permanently displays its non-production status and a link
 to the public GitHub repository. Keep this notice visible while experimental.
@@ -41,7 +40,7 @@ to the public GitHub repository. Keep this notice visible while experimental.
 
 ## Ledger USB (optional)
 
-New in 0.46.0, available on localhost or HTTPS in a browser with WebHID
+Address verification from 0.46.0, available on localhost or HTTPS in a browser with WebHID
 (e.g. a compatible desktop Chromium browser). Use your own device with
 the Ethereum app installed, unlock it and open the Ethereum app. No Rabby,
 MetaMask, seed phrase or private key is requested. Close competing wallet
@@ -94,6 +93,70 @@ For local Apache testing only, after building copy vendor/ (including the
 license notice) alongside assets/, css/, js/, index.html and config.json.
 Do not copy ledger/node_modules or the build source into the document root.
 
+## Ledger treasury transactions (0.47.0, local research only)
+
+Restart disposable Anvil and deploy the new managed vault (old 0.44.0
+vaults do not implement checked operations). Rebuild the Ledger bundle
+with the 0.47.0 lockfile. Serve the dashboard at http://localhost:8080/
+or http://127.0.0.1:8080/. The transaction panel rejects public origins,
+non-loopback RPCs, chain IDs other than 31337, and Anvil forks. It cannot
+protect against deliberately malicious software or a local RPC impersonator.
+Use a dedicated research account/path; do not send real assets to Anvil.
+
+After verifying an address on Ledger, fund its disposable local account
+using the demo addresses (replace each variable with the printed value):
+
+```sh
+bash contracts/script/local-fund-ledger.sh "$LEDGER_ADDRESS" "$TOKEN" "$VAULT"
+```
+
+This sets that account's local ETH balance to 1 test ETH and mints 100
+additional mock USDC. It does not fund any real network. Connect to the
+new Observatory, then select an operation in the local test panel:
+
+1. Approve exact USDC, e.g. 10. Prepare and simulate, review the data,
+   sign only if clearly displayed on Ledger, verify and broadcast.
+   Check the receipt. An existing nonzero allowance must be revoked
+   first unless it already equals the desired deposit.
+2. Deposit the same amount, e.g. 10 USDC. Preview output, minimum
+   and deadline; prepare, review, sign and broadcast separately.
+3. Refresh account balances, then redeem e.g. 1 rUSDC, within the
+   actual limit. Review, sign and broadcast the checked redemption.
+4. Refresh both treasury and account after a successful receipt.
+   A failed or uncertain send must be investigated by transaction hash
+   before preparing another operation. Revoke leftover allowance if needed.
+
+All input amounts use exact integer units (USDC 6 decimals, shares 18).
+The user selects 0–100 bps slippage, default 50. The minimum output and
+ten-minute chain-time deadline are part of the actual checked contract
+call. The signer receives a type-2 transaction, chain ID 31337, zero ETH
+value, explicit fee maximum and zero priority fee for local Anvil.
+The software recovers the signer and compares the entire unsigned
+transaction before allowing a separate broadcast action. The RPC
+rechecks chain, genesis, deployment, nonce, simulation, allowance and
+gas. The receipt is explicitly requested; no signature or raw transaction
+is persisted. A signed raw local transaction is still potentially
+replayable on a different chain with the same chain ID and matching state.
+
+**Do not enable blind signing.** Ledger may not recognize the custom
+checked methods on local chain 31337; the SDK can fall back to blind
+signing, and the dashboard cannot independently attest to exactly what
+the device screen displays. Reject such a request. No Ledger transaction
+checks token has been obtained; public signing support requires reviewed
+ERC-7730 metadata, deployment identity, Clear Signing support, hardware
+validation and independent security review. A software-only test on
+disposable Anvil is provided if clear signing is unavailable:
+
+```sh
+# from repository root; use new demo address, with Anvil still running:
+OBSERVATORY="$OBSERVATORY" node treasury-observatory/test/local-roundtrip.mjs
+```
+
+The test creates a fresh software-only ephemeral account and exercises
+approval, checked deposit, checked redeem, receipt and allowance
+reconciliation. It never uses the Ledger or real funds. The optional
+SDK bundle is still generated locally; keep it off public hosts.
+
 ## Apache deployment
 
 Copy only index.html, config.json, assets/, css/ and js/ under a document-root
@@ -128,7 +191,7 @@ Observatory address; never infer identity from ticker or deploy test
 contracts with real funds. Set connect-src in the CSP to the approved
 endpoint(s) for that hosting environment; the prototype permits
 user-configured HTTP(S) endpoints. Serve security headers including
-frame-ancestors 'none' from Apache. No transaction interface is enabled.
+frame-ancestors 'none' from Apache. The transaction interface is restricted to local HTTP localhost and non-forked Anvil chain 31337.
 Leave the optional Ledger bundle uninstalled on public research hosts until
 hardware validation and security review are complete.
 
@@ -175,6 +238,7 @@ polling cadence, block tag and local recording preference are saved.
 
 ```sh
 node --test treasury-observatory/test/*.test.mjs
+# Install the optional ledger dependencies first for transaction codec tests.
 ```
 
 Node is only needed for development tests. Optional browser smoke test
@@ -197,4 +261,4 @@ and [operations](../contracts/OPERATIONS.md).
 The Ledger tests cover the derivation path, observable cancellation, precision,
 chain/block and asset checks, unavailable quotes, and read-only RPC allowance.
 The actual hardware address verification must be tested on a physical Ledger;
-this release has no signing path and no claim of production readiness.
+physical signing is not validated and there is no claim of production readiness.
