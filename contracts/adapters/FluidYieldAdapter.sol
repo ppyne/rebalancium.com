@@ -46,7 +46,6 @@ contract FluidYieldAdapter is BaseYieldAdapter {
     error InvalidFluid();
     error UnexpectedShares();
     error ZeroShares();
-    error BelowMinimumDeposit(uint256 requested, uint256 minimum);
     event FluidDeposited(uint256 assets, uint256 shares);
     event FluidWithdrawn(uint256 assets, uint256 shares);
 
@@ -84,14 +83,18 @@ contract FluidYieldAdapter is BaseYieldAdapter {
     }
 
     /// @notice Smallest significant deposit according to the fToken.
-    function minimumDeposit() public view returns (uint256) {
+    function minimumDeposit() public view override returns (uint256) {
         _validate();
-        return fluid.minDeposit();
+        return Math.max(1, fluid.minDeposit());
     }
 
     /// @notice Actual external share balance (not an internal deposit counter).
     function positionShares() public view returns (uint256) {
         return fluid.balanceOf(address(this));
+    }
+
+    function liquidityGroup() public view override returns (bytes32) {
+        return bytes32(uint256(uint160(address(liquidity))));
     }
 
     function _totalAssets() internal view override returns (uint256) {
@@ -102,8 +105,7 @@ contract FluidYieldAdapter is BaseYieldAdapter {
     function _depositCapacity() internal view virtual override returns (uint256) {
         _validate();
         if (!_open(true)) return 0;
-        uint256 cap = fluid.maxDeposit(address(this));
-        return cap < fluid.minDeposit() ? 0 : cap;
+        return fluid.maxDeposit(address(this));
     }
 
     function _liquidAssets() internal view virtual override returns (uint256) {
@@ -119,8 +121,6 @@ contract FluidYieldAdapter is BaseYieldAdapter {
         IERC20 token = IERC20(asset);
         uint256 beforeShares = positionShares();
         uint256 beforeCash = token.balanceOf(address(this));
-        uint256 minimum = minimumDeposit();
-        if (assets < minimum) revert BelowMinimumDeposit(assets, minimum);
         uint256 minShares = fluid.previewDeposit(assets);
         if (minShares == 0) revert ZeroShares();
         token.forceApprove(address(fluid), assets);

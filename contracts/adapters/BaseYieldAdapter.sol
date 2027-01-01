@@ -21,6 +21,7 @@ abstract contract BaseYieldAdapter is IYieldAdapter, ReentrancyGuard {
     error InvalidVault();
     error Unauthorized();
     error ZeroAmount();
+    error BelowMinimumDeposit(uint256 requested, uint256 minimum);
     error DepositCapacityExceeded(uint256 requested, uint256 available);
     error InsufficientLiquidity(uint256 requested, uint256 available);
     error UnexpectedAssetDelta();
@@ -43,8 +44,15 @@ abstract contract BaseYieldAdapter is IYieldAdapter, ReentrancyGuard {
         return _totalAssets();
     }
 
+    function minimumDeposit() public view virtual override returns (uint256) { return 1; }
+
+    function liquidityGroup() public view virtual override returns (bytes32) {
+        return bytes32(uint256(uint160(address(this))));
+    }
+
     function maxDeposit() public view override returns (uint256) {
-        return _depositCapacity();
+        uint256 cap = _depositCapacity();
+        return cap == 0 || cap < minimumDeposit() ? 0 : cap;
     }
 
     function maxWithdraw() public view override returns (uint256) {
@@ -55,6 +63,8 @@ abstract contract BaseYieldAdapter is IYieldAdapter, ReentrancyGuard {
 
     function deposit(uint256 assets) external override onlyVault nonReentrant {
         if (assets == 0) revert ZeroAmount();
+        uint256 minimum = minimumDeposit();
+        if (assets < minimum) revert BelowMinimumDeposit(assets, minimum);
         uint256 capacity = maxDeposit();
         if (assets > capacity) revert DepositCapacityExceeded(assets, capacity);
 

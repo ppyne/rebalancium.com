@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.43.0 - 2027-01-01
+
+- Consolidate the adapter interface with known minimum deposit and stable
+  liquidity group quotes. Skip infeasible deficits and pro rata dust, recheck
+  capacity at execution, and reject below-minimum manual investment.
+- Count at most the largest individually withdrawable claim per shared group
+  for automatic recalls; retain all positions in NAV. Align representative
+  selection and execution. Preserve strict accounting and operator bounds.
+- Add five targeted tests and a stateful accounting/rights/liquidity invariant
+  with 128 x 64 handler calls, no unexpected reverts. 115 local tests,
+  69,632 expanded fuzz cases, 8,192 stateful calls and 13 Base fork tests;
+  the combined Morpho fork checks overlap protection. See CONSOLIDATION.md.
+- ABI changes require coherent local redeployment. No new protocols,
+  production deployment, or independent audit.
+
 ## 0.42.0 - 2027-01-01
 
 - Add Fluid Lending fUSDC adapter: actual share NAV, shared Liquidity

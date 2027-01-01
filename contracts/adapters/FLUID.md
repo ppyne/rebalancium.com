@@ -1,4 +1,4 @@
-# Fluid Lending fUSDC adapter (0.42.0)
+# Fluid Lending fUSDC adapter (0.43.0)
 
 **Local/fork research only.** No public deployment, real funds, production
 readiness, borrowing, leverage, reward claims or guaranteed return.
@@ -52,13 +52,14 @@ separate incentive-token claims or prices.
 - Capacity: fToken `maxDeposit(adapter)` plus protocol pause checks.
   `minimumDeposit()` exposes the fToken's significant minimum deposit.
   If the cap is below the minimum, return zero. Reject a deposit below
-  the minimum rather than rounding it up. The generic manager still
-  uses max only; an allocation smaller than the minimum reverts atomically.
+  the minimum rather than rounding it up. Since 0.43.0 the manager skips known below-minimum automatic allocations
+  and rejects below-minimum explicit investments.
 - Exit: idle cash plus the minimum of fToken `maxWithdraw(adapter)`,
   `previewRedeem(positionShares())`, and actual shared Liquidity cash,
   capped at NAV. The fToken max includes the protocol's withdrawal limit.
-  Individual adapter quotes can share the same underlying pool's liquidity;
-  the aggregate is not an independent guarantee of withdrawal capacity.
+  Multiple adapters using the same Liquidity address share a group; since
+  0.43.0 automatic recall counts only the largest individual exit quote.
+  Different group liquidity is not guaranteed independent.
 - Pause checks use `readFromStorage` with the reviewed Fluid Liquidity
   layout: status low byte at slot 1 (1 normal), token config mapping slot
   5 (supply/withdraw bits at 252/253), protocol/token supply mapping slot

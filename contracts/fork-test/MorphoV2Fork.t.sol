@@ -127,6 +127,12 @@ contract MorphoV2CombinedForkTest is MorphoV2ForkBase {
 
     function testDepositExitAndSevenDayAccrual() public override {
         require(PRIME.firstTotalAssets() == 0 && HIGH_YIELD.firstTotalAssets() == 0, "transient state");
+        require(adapter.liquidityGroup() == second.liquidityGroup(), "Morpho shared group");
+        uint256 q1 = adapter.maxWithdraw();
+        uint256 q2 = second.maxWithdraw();
+        require(q1 > 0 && q2 > 0, "missing liquidity");
+        require(vault.availableLiquidity() == USDC.balanceOf(address(vault)) +
+            USDC.balanceOf(address(manager)) + (q1 > q2 ? q1 : q2), "shared liquidity double counted");
         uint256 beforeNAV = vault.totalAssets();
         uint256 primeShares = adapter.positionShares();
         uint256 highShares = second.positionShares();

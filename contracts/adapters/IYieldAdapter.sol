@@ -15,6 +15,12 @@ interface IYieldAdapter {
     /// @notice Current underlying-denominated position value, including any
     ///         uninvested underlying held by the adapter. Not a price oracle.
     function totalAssets() external view returns (uint256);
+    /// @notice Smallest known admissible nonzero deposit in raw asset units.
+    /// @dev A lower bound, not an execution or rounding guarantee.
+    function minimumDeposit() external view returns (uint256);
+    /// @notice Stable nonzero key for positions potentially sharing exit liquidity.
+    /// @dev The manager counts at most the largest individual quote per group.
+    function liquidityGroup() external view returns (bytes32);
     /// @notice Conservative additional deposit capacity, in underlying units.
     function maxDeposit() external view returns (uint256);
     /// @notice Conservative underlying liquidity available to this adapter now.

@@ -1,4 +1,4 @@
-# Rebalancium smart contracts (0.42.0)
+# Rebalancium smart contracts (0.43.0)
 
 **Local research prototype only. No live deployment, lending, actual yield,
 third-party capital or investment offering.** The managed vault aggregates its cash and treasury positions in local and fork tests.
@@ -108,12 +108,13 @@ The independent adapter suite adds 13 deterministic scenarios and two bounded
 fuzz tests (512 runs each). The [Treasury Manager](treasury/README.md) adds 16 deterministic
 scenarios and four bounded fuzz tests. The managed vault adds eight deterministic
 scenarios and two fuzz tests. The Morpho V1 adapter adds seven tests including
-one fuzz test. The V2 adapter adds eight tests including one fuzz test. The Aave adapter adds eleven tests including two fuzz tests. The Spark adapter adds seven tests including one fuzz test. The Compound adapter adds nine tests including one fuzz test. The Fluid adapter adds nine tests including one fuzz test. Overall: 109 tests
-including seventeen fuzz tests (512 runs per test by default; 69,632 expanded
-fuzz cases at 4,096 runs each). A separate opt-in Base fork profile is not
+one fuzz test. The V2 adapter adds eight tests including one fuzz test. The Aave adapter adds eleven tests including two fuzz tests. The Spark adapter adds seven tests including one fuzz test. The Compound adapter adds nine tests including one fuzz test. The Fluid adapter adds nine tests including one fuzz test. Consolidation adds five deterministic tests and one stateful invariant. Overall:
+115 local tests including seventeen fuzz tests (512 runs per test by default;
+69,632 expanded fuzz cases at 4,096 runs each) and 128 x 64 stateful handler
+calls (8,192 calls). A separate opt-in Base fork profile is not
 included in the offline count; all thirteen fork scenarios passed at block
 77975036.
-This is not a full invariant suite, a security audit or an ERC-4626
+This is a bounded first invariant suite, not a security audit or an ERC-4626
 conformance certification. Updating dependencies and reviewing native tools
 remain necessary despite removing the npm dependency graph.
 
@@ -147,8 +148,8 @@ mints shares nor changes total NAV in this exact-transfer mock model.
 | `maxWithdraw(owner)` / `maxRedeem(owner)` | Conservative limit from holder entitlement and liquid backing |
 | `deposit/mint/withdraw/redeem` | Standard ERC-4626 holder operations, non-reentrant and exact-transfer checked |
 
-Exits consume vault cash, manager cash, then liquid adapter positions in
-explicit registry order; unexpected execution failure reverts the entire
+Exits consume vault cash, manager cash, then the largest quoted position per
+shared-liquidity group in registry order; unexpected execution failure reverts the entire
 transaction. Quote failures intentionally make previews and NAV revert and
 max methods return zero rather than accepting stale prices. This is an
 availability tradeoff, not full ERC-4626 conformance. Zero-value share
@@ -194,3 +195,7 @@ The [Fluid fUSDC adapter](adapters/FLUID.md) validates share NAV and shared
 Liquidity, minimum deposit, protocol pause checks and exact underlying
 movements. Five protocol families are now validated together on Base.
 Further adapters are deferred in favor of consolidation and hardening.
+
+[Consolidation 0.43.0](CONSOLIDATION.md) adds known minimum-deposit bounds,
+shared-liquidity-aware recall, a stateful test campaign and a remaining-risk
+register. The new interface requires coherent redeployment; no live migration.

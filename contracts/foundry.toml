@@ -20,3 +20,9 @@ seed = "0x726562616c616e6369756d"
 test = "fork-test"
 
 evm_version = "cancun"
+
+# Stateful tests use bounded handler actions, with unexpected reverts fatal.
+[profile.default.invariant]
+runs = 128
+depth = 64
+fail_on_revert = true

@@ -33,6 +33,14 @@ contract MorphoV1YieldAdapter is BaseYieldAdapter {
         return morpho.balanceOf(address(this));
     }
 
+    function minimumDeposit() public view override returns (uint256) {
+        return Math.max(1, morpho.previewMint(1));
+    }
+
+    function liquidityGroup() public pure override returns (bytes32) {
+        return keccak256("rebalancium.morpho.shared-liquidity");
+    }
+
     function _totalAssets() internal view override returns (uint256) {
         return IERC20(asset).balanceOf(address(this)) + morpho.convertToAssets(positionShares());
     }

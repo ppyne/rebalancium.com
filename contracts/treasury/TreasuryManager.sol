@@ -44,6 +44,7 @@ contract TreasuryManager is ReentrancyGuard {
     error InvalidWeights();
     error TooManyAdapters();
     error InvalidAdapter(address adapter);
+    error InvalidLiquidityGroup(address adapter);
     error DuplicateAdapter(address adapter);
     error NonEmptyAdapter(address adapter);
     error ZeroAmount();
@@ -93,6 +94,7 @@ contract TreasuryManager is ReentrancyGuard {
         for (uint256 i; i < next.length; ++i) {
             IYieldAdapter adapter = next[i].adapter;
             _validateAdapter(adapter);
+            _group(adapter);
             for (uint256 j; j < i; ++j) {
                 if (address(next[j].adapter) == address(adapter)) revert DuplicateAdapter(address(adapter));
             }
@@ -159,7 +161,8 @@ contract TreasuryManager is ReentrancyGuard {
     }
 
     /// @notice Return exactly assets to the bound vault, liquidating only the
-    ///         shortfall after idle cash. Registry order is deterministic.
+    ///         shortfall after idle cash. Select the largest quote in each
+    ///         potentially shared liquidity group, then use registry order.
     /// @dev Any unexpected failure reverts every earlier liquidation and transfer.
     ///      The configured idle target is a rebalancing target, not a withdrawal lock.
     function returnLiquidity(uint256 assets) external onlyVault nonReentrant {
@@ -190,12 +193,34 @@ contract TreasuryManager is ReentrancyGuard {
         emit LiquidityReturned(assets, liquidated);
     }
 
+    function _group(IYieldAdapter adapter) private view returns (bytes32 g) {
+        g = adapter.liquidityGroup();
+        if (g == bytes32(0)) revert InvalidLiquidityGroup(address(adapter));
+    }
+
     function _liquidity(Snapshot memory s) private view returns (uint256[] memory quotes, uint256 available) {
-        quotes = new uint256[](allocations.length);
+        uint256 n = allocations.length;
+        quotes = new uint256[](n);
+        bytes32[] memory groups = new bytes32[](n);
         available = s.idle;
-        for (uint256 i; i < allocations.length; ++i) {
-            quotes[i] = Math.min(s.positions[i], allocations[i].adapter.maxWithdraw());
-            available += quotes[i];
+        // Never sum potentially overlapping quotes from the same pool.
+        // Ties select the first registered position. Only the representative
+        // is used by automatic holder recalls, keeping quote and action aligned.
+        for (uint256 i; i < n; ++i) {
+            IYieldAdapter adapter = allocations[i].adapter;
+            groups[i] = _group(adapter);
+            uint256 q = Math.min(s.positions[i], adapter.maxWithdraw());
+            for (uint256 j; j < i; ++j) {
+                if (groups[j] != groups[i] || quotes[j] == 0) continue;
+                if (quotes[j] >= q) q = 0;
+                else {
+                    available -= quotes[j];
+                    quotes[j] = 0;
+                }
+                break;
+            }
+            quotes[i] = q;
+            available += q;
         }
     }
 
@@ -234,7 +259,7 @@ contract TreasuryManager is ReentrancyGuard {
             if (start.positions[index] >= start.targets[index] ||
                 assets > start.targets[index] - start.positions[index] ||
                 beforeIdle < start.idleTarget || assets > beforeIdle - start.idleTarget ||
-                assets > adapter.maxDeposit()) revert InvalidAdjustment();
+                assets < adapter.minimumDeposit() || assets > adapter.maxDeposit()) revert InvalidAdjustment();
             expected = start.positions[index] + assets;
             asset.forceApprove(address(adapter), assets);
             adapter.deposit(assets);
@@ -302,7 +327,9 @@ contract TreasuryManager is ReentrancyGuard {
         uint256 totalDemand;
         for (uint256 i; i < allocations.length; ++i) {
             if (s.positions[i] >= s.targets[i]) continue;
-            demand[i] = Math.min(s.targets[i] - s.positions[i], allocations[i].adapter.maxDeposit());
+            IYieldAdapter adapter = allocations[i].adapter;
+            demand[i] = Math.min(s.targets[i] - s.positions[i], adapter.maxDeposit());
+            if (demand[i] != 0 && demand[i] < adapter.minimumDeposit()) demand[i] = 0;
             totalDemand += demand[i];
         }
         if (totalDemand == 0) return 0;
@@ -311,7 +338,12 @@ contract TreasuryManager is ReentrancyGuard {
         for (uint256 i; i < allocations.length; ++i) {
             uint256 amount = budget >= totalDemand ? demand[i] : Math.mulDiv(budget, demand[i], totalDemand);
             if (amount == 0) continue;
-            _depositExact(allocations[i].adapter, amount, s.positions[i]);
+            IYieldAdapter adapter = allocations[i].adapter;
+            // Another allocation may consume shared capacity. Re-read before
+            // actual supply and leave infeasible dust/budget idle, never round up.
+            amount = Math.min(amount, adapter.maxDeposit());
+            if (amount == 0 || amount < adapter.minimumDeposit()) continue;
+            _depositExact(adapter, amount, s.positions[i]);
             s.positions[i] += amount;
             deposited += amount;
         }

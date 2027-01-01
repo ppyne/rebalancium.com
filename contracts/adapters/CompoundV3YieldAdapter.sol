@@ -88,6 +88,10 @@ contract CompoundV3YieldAdapter is BaseYieldAdapter {
         return _principal();
     }
 
+    function liquidityGroup() public view override returns (bytes32) {
+        return bytes32(uint256(uint160(address(comet))));
+    }
+
     function _totalAssets() internal view override returns (uint256) {
         positionPrincipal();
         return IERC20(asset).balanceOf(address(this)) + comet.balanceOf(address(this));

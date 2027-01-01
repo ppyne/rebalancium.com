@@ -38,6 +38,14 @@ contract SparkYieldAdapter is BaseYieldAdapter {
         return spark.balanceOf(address(this));
     }
 
+    function minimumDeposit() public view override returns (uint256) {
+        return Math.max(1, spark.previewMint(1));
+    }
+
+    function liquidityGroup() public pure override returns (bytes32) {
+        return keccak256("rebalancium.spark.shared-liquidity");
+    }
+
     function _totalAssets() internal view override returns (uint256) {
         return IERC20(asset).balanceOf(address(this)) + spark.convertToAssets(positionShares());
     }

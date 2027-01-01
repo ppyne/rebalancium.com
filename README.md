@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.42.0 (contracts; dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.43.0 (contracts; dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -57,7 +57,9 @@ Base fork NAV and exit tests.
 Version 0.42.0 adds the [Fluid fUSDC adapter](contracts/adapters/FLUID.md)
 with shared Liquidity, minimum deposit and pause checks, verified together
 with Compound, Spark, Aave and Morpho V2. The next phase is consolidation
-and hardening, rather than adding more protocol families.
+and hardening, rather than adding more protocol families. Version 0.43.0
+starts [treasury consolidation](contracts/CONSOLIDATION.md): minimum-aware
+allocation, conservative shared-liquidity groups and stateful invariants.
 The [deployment and operations runbook](contracts/OPERATIONS.md) includes
 a reproducible local Anvil demo. No actual yield or public-chain deployment
 is included; the existing bookkeeping token and dashboard remain unchanged.

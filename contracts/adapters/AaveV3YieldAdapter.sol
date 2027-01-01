@@ -120,6 +120,10 @@ contract AaveV3YieldAdapter is BaseYieldAdapter {
         if (pool.getUserConfiguration(address(this)) & BORROW_BITS != 0) revert DebtOrCollateral();
     }
 
+    function liquidityGroup() public view override returns (bytes32) {
+        return bytes32(uint256(uint160(address(pool))));
+    }
+
     function _totalAssets() internal view override returns (uint256) {
         _requireNoDebt();
         _reserve(); // fail closed if the bound reserve identity/quote is unavailable

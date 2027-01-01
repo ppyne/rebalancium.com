@@ -1,4 +1,4 @@
-# Contract deployment and operations (0.42.0)
+# Contract deployment and operations (0.43.0)
 
 **Local research only.** This runbook deploys mock contracts on a disposable
 Anvil chain. No real USDC, live RPC, wallet keys, real protocol adapters or
@@ -177,7 +177,8 @@ commands are not safe execution recipes for live market conditions.
   operator-authorized while paused.
 - Move exact available liquidity to vault idle:
   `send "$VAULT" 'recallTreasuryLiquidity(uint256)' 1000000`.
-  Cash is used first; remaining shortfall is withdrawn in registry order.
+  Cash is used first; remaining shortfall is withdrawn from selected
+  shared-liquidity group representatives in registry order.
   Never send funds to the operator as an emergency procedure.
 - If quotes fail, NAV/previews revert and max functions conservatively return
   zero. Known manager idle may still be recovered to the vault with
@@ -581,7 +582,33 @@ This is a test configuration only. Confirm sufficient capacity, minimum,
 target and liquidity. Use bounded adjustment up to two raw asset units
 where necessary. Recall to manager idle before `recoverTreasuryIdle`
 and an exact holder exit. Monitor FluidDeposited/FluidWithdrawn,
-PositionAdjusted, residual allowance, NAV and shared cash. A below-minimum
-allocation reverts, not silently redirected. Pause new investment if the
+PositionAdjusted, residual allowance, NAV and shared cash. Since 0.43.0 a below-minimum automatic allocation is left idle;
+explicit below-minimum investment reverts. Pause new investment if the
 module layout, rate or liquidity changes unexpectedly. Consolidation and
 hardening precede further protocol integrations or deployment.
+
+## Consolidation testing and operation (0.43.0)
+
+See [consolidation findings and remaining risks](CONSOLIDATION.md).
+Recompile/redeploy all adapters and manager together: the ABI adds
+`minimumDeposit()` and `liquidityGroup()`. Do not mix old deployments.
+No live migration or deployment is provided.
+
+```sh
+make test-contracts
+forge test --root contracts --offline --fuzz-runs 4096
+forge test --root contracts --offline --match-path test/TreasuryInvariant.t.sol -vv
+# Optional longer stateful campaign:
+FOUNDRY_INVARIANT_RUNS=256 FOUNDRY_INVARIANT_DEPTH=128 \
+  forge test --root contracts --offline --match-path test/TreasuryInvariant.t.sol
+```
+
+By default the stateful test uses 128 sequences of 64 actions; unexpected
+reverts are fatal. Check protocol-specific limits before explicit adjustment.
+Read the locally deployed adapter's `minimumDeposit()(uint256)`,
+`maxDeposit()(uint256)`, `liquidityGroup()(bytes32)`,
+`maxWithdraw()(uint256)` and the manager snapshot. The largest quote per
+group, not the sum, participates in automatic recalls. To access other
+same-group positions, explicitly recall and recover known idle under the
+existing rules and reconcile NAV. No automatic bypass for rounding or
+failed quotes. Verify all failed and successful operations remain atomic.

@@ -12,6 +12,8 @@ contract MockYieldAdapter is BaseYieldAdapter {
     address public immutable simulator;
     uint256 public depositCap = type(uint256).max;
     uint256 public lockedAssets;
+    uint256 private minAmount = 1;
+    bytes32 private groupOverride;
     bool public failInvest;
     bool public failDivest;
     bool public failQuotes;
@@ -30,6 +32,12 @@ contract MockYieldAdapter is BaseYieldAdapter {
         _;
     }
 
+    function setMinimumDeposit(uint256 minimum) external onlySimulator { require(minimum != 0, "zero minimum"); minAmount = minimum; }
+    function setLiquidityGroup(bytes32 group) external onlySimulator { groupOverride = group; }
+    function minimumDeposit() public view override returns (uint256) { return minAmount; }
+    function liquidityGroup() public view override returns (bytes32) {
+        return groupOverride == bytes32(0) ? super.liquidityGroup() : groupOverride;
+    }
     function setDepositCap(uint256 cap) external onlySimulator { depositCap = cap; }
     function setLockedAssets(uint256 amount) external onlySimulator { lockedAssets = amount; }
     function setQuoteFailure(bool fail) external onlySimulator { failQuotes = fail; }

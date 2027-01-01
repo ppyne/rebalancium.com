@@ -70,3 +70,8 @@
   storage layout, minimum deposit and protocol withdrawal limits. Bound
   liquidity by actual shared cash; never assume shared pool capacity is
   independent. Consolidate and harden before adding more protocol families.
+
+- Respect known adapter minimum deposits and shared-liquidity groups. Never
+  sum overlapping exit quotes; count every position's NAV once. Keep the
+  stateful invariant target restricted to bounded handler actions, unexpected
+  reverts fatal, and document conservative underreporting and remaining risks.

@@ -1,4 +1,4 @@
-# Yield adapter interface (0.42.0)
+# Yield adapter interface (0.43.0)
 
 **Local research only.** The mock adapters can now be registered with the
 [Treasury Manager](../treasury/README.md) bound to the managed vault.
@@ -32,13 +32,15 @@ for intended native USDC). The adapter has no share token.
 | `asset()` | Immutable underlying ERC-20 identity |
 | `vault()` | Immutable calling contract and withdrawal destination |
 | `totalAssets()` | Current underlying-denominated position value, including any idle assets inside this adapter |
+| `minimumDeposit()` | Known nonzero minimum deposit lower bound (not an execution guarantee) |
+| `liquidityGroup()` | Stable nonzero key for potentially shared exits |
 | `maxDeposit()` | Additional protocol/adapter capacity, not vault balance or allowance |
 | `maxWithdraw()` | Available underlying liquidity, capped by reported position value |
 | `deposit(assets)` | Pull exactly `assets` from the vault using its allowance, then call investment hook |
 | `withdraw(assets)` | Call divestment hook, return exactly `assets` to the vault or revert |
 
 `deposit` and `withdraw` reject zero amounts, unauthorized callers and amounts
-above quoted capacity/liquidity. Both use a reentrancy guard. Token movements
+above quoted capacity/liquidity; deposits also reject amounts below the known minimum. Both use a reentrancy guard. Token movements
 must have exact sender/receiver balance deltas; fee-on-transfer and unexpected
 balance behavior are rejected. Rebasing or callback-enabled assets are out of
 scope. Concrete protocol hooks must obey the same asset identity and return
@@ -131,3 +133,11 @@ USDC liquidity and exact execution checks preserve a supply-only boundary.
 minimum deposit and pause-layout checks. Six protocol-specific adapter
 contracts span five families (Morpho V1/V2, Aave, Spark, Compound, Fluid).
 Consolidation and cross-adapter invariants come next.
+
+[Consolidation 0.43.0](../CONSOLIDATION.md): the manager counts only the
+largest exit quote in a liquidity group, while NAV counts every position.
+Morpho and Spark use family-wide groups. Aave, Compound and Fluid use
+pool/Comet/Liquidity addresses. Default group is the adapter address.
+Fluid queries its significant minimum, Morpho and Spark preview one share;
+other adapters use a one-raw-unit minimum lower bound. No claim that every
+amount above the minimum is executable. New ABI requires redeployment.

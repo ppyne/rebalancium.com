@@ -1,4 +1,4 @@
-# Fixed-weight Treasury Manager (0.42.0)
+# Fixed-weight Treasury Manager (0.43.0)
 
 **Local/fork research only.** The manager is connected to the managed vault;
 the original accounting vault remains idle-only. No public deployment,
@@ -128,11 +128,14 @@ tests, not an independent audit or a complete invariant suite.
 ## Integrated liquidity and redemption policy (0.36.0)
 
 `liquiditySnapshot()` returns NAV and liquid backing in the same call.
-Liquid backing is manager cash plus the sum of each adapter's quoted
-withdrawable amount capped at its position NAV. Failed quotes revert.
+Liquid backing is manager cash plus the largest quoted withdrawable
+amount per shared-liquidity group, each capped at position NAV. A tie
+selects the first entry. The full NAV includes all positions. Failed quotes
+revert. Underreporting is intentional; different groups may still overlap
+indirectly, and execution is not guaranteed.
 `returnLiquidity(assets)` is vault-only: it rejects zero amounts or inadequate
 aggregate liquidity, consumes manager cash first and then withdraws the
-shortfall in registry order. It sends exactly the requested amount to the
+shortfall from selected group representatives in registry order. It sends exactly the requested amount to the
 bound vault and emits `LiquidityReturned(assets,liquidated)`. Any unexpected
 token or position delta or NAV change reverts atomically. Manager NAV must
 decrease by precisely the returned amount; the managed vault's combined NAV
@@ -177,6 +180,7 @@ privileges or accounting changes.
 Version 0.42.0 validates simultaneous Fluid, Compound, Spark, Aave and
 Morpho V2 positions with aggregate NAV and exact holder withdrawal on a
 Base fork. See the [Fluid guide](../adapters/FLUID.md). No new manager
-privileges or accounting changes. The generic max interface does not
-represent a protocol minimum: below-minimum Fluid investment reverts.
-Shared liquidity, minimum-aware allocation and consolidation are next.
+privileges or accounting changes. Version 0.43.0 adds minimum-aware allocation and grouped automatic recall.
+See [consolidation](../CONSOLIDATION.md). Explicit investments below minimum
+revert; automatic sizing leaves those amounts idle. Known minimums are
+lower bounds, not an execution guarantee.

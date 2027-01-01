@@ -31,7 +31,10 @@ adds Compound V3 USDC supply-only integration and a four-protocol combined
 NAV/exit fork test. Version 0.42.0 adds Fluid Lending fUSDC and
 five-protocol combined NAV/exit validation. Consolidation, invariant tests,
 observability and operational hardening precede additional adapters or
-dynamic allocation. General
+dynamic allocation. Version 0.43.0 adds minimum-aware allocation,
+shared-liquidity grouping and stateful cross-adapter invariant testing.
+The next consolidation tasks concern claim-preserving retirement, incident
+handling and observability. General
 slippage, unsupported V2 route types, production governance and audit remain open.
 
 ## Investment thesis
