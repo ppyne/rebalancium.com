@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' http: https:; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Rebalancium | Treasury Observatory</title>
+<link rel="stylesheet" href="css/observatory.css">
+<script type="module" src="js/app.mjs"></script>
+</head>
+<body>
+<header class="top"><div class="brand"><div class="logo">R</div><div><strong>Rebalancium</strong><small>Treasury Observatory</small></div></div><div class="topright"><span class="readonly">● Read only</span><span id="network" class="muted">Not connected</span><button id="settings-toggle" type="button" class="secondary">Settings</button></div></header>
+<main>
+<section class="heading"><div><p class="eyebrow">TREASURY / OVERVIEW</p><h1>Treasury Observatory</h1><p class="muted">Net asset value, position exposure and liquidity.</p></div><div class="actions"><button id="refresh" disabled>Refresh</button><button id="export" class="secondary" disabled>Export JSON</button><button id="csv" class="secondary" disabled>Export CSV</button></div></section>
+<section id="settings" class="panel settings"><h2>Connection</h2><form id="config"><label>RPC endpoint<input id="rpcUrl" required placeholder="http://127.0.0.1:18545"></label><label>Expected chain ID<input id="chainId" required inputmode="numeric"></label><label class="wide">Observatory address<input id="observatory" required placeholder="0x…"></label><label>Refresh interval (seconds)<input id="refreshSeconds" type="number" min="5" max="3600" required></label><label>Block selection<select id="blockTag"><option>latest</option><option>safe</option><option>finalized</option></select></label><div class="form-actions"><label class="check"><input id="record" type="checkbox" checked> Record history on this browser</label><button type="submit">Connect</button><button type="button" class="secondary" id="disconnect">Disconnect</button></div></form><p class="note">Use a verified Observatory deployment and a trusted read-only RPC. Do not enter secret API credentials.</p></section>
+<div id="status" role="status" aria-live="polite" class="status">Configure a connection to view the treasury.</div>
+<div class="metrics">
+<article class="panel metric"><span>Total net asset value</span><strong id="nav">—</strong><small>USDC · vault and treasury</small></article>
+<article class="panel metric"><span>rUSDC share value</span><strong id="share">—</strong><small>USDC per share</small></article>
+<article class="panel metric"><span>Available liquidity</span><strong id="liquid">—</strong><small id="liquid-ratio">Grouped automatic recall</small></article>
+<article class="panel metric"><span>Manager idle cash</span><strong id="idle">—</strong><small id="idle-target">Target —</small></article>
+</div>
+<section class="split">
+<article class="panel"><div class="panelhead"><h2>Allocation</h2><span class="muted">Manager NAV</span></div><div id="allocation" class="allocation"><p class="muted">No observation yet.</p></div></article>
+<article class="panel"><div class="panelhead"><h2>Performance history</h2><span id="samples" class="muted">0 samples</span></div><div class="performance"><div><small>Observed return</small><strong id="return">—</strong></div><div><small>Annualized estimate</small><strong id="annual">—</strong></div></div><label class="chart-choice">Series<select id="series"><option value="share">rUSDC share value</option><option value="nav">Vault NAV</option><option value="liquid">Available liquidity</option></select></label><canvas id="chart" width="700" height="210" aria-label="Historical rUSDC share price chart"></canvas><p class="note" id="period">At least two valid observations required; annualization requires seven days.</p></article>
+</section>
+<section class="panel"><div class="panelhead"><h2>Positions</h2><span id="position-count" class="muted">0 positions</span></div><div class="scroll"><table><thead><tr><th>Adapter</th><th>NAV (USDC)</th><th>Actual / target</th><th>Liquid / auto</th><th>Supplied / recalled</th><th>Cash-flow P/L</th><th>Status</th></tr></thead><tbody id="positions"><tr><td colspan="7" class="muted">No observation yet.</td></tr></tbody></table></div><p class="note">Cash-flow P/L includes gains, losses, donations and rounding. It is not interest-only or a quoted APY.</p></section>
+<section class="split bottom"><article class="panel"><div class="panelhead"><h2>Monitoring</h2></div><ul id="alerts"><li class="muted">No observation yet.</li></ul></article><article class="panel"><div class="panelhead"><h2>Deployment</h2></div><dl id="details"><dt>Block</dt><dd>—</dd></dl><button class="secondary" id="clear" disabled>Clear local history</button></article></section>
+<footer>Rebalancium 0.45.0 · Research prototype · No transactions or wallet access · Values are not guaranteed.</footer>
+</main></body></html>

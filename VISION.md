@@ -83,17 +83,20 @@ the two instruments must have distinct contract addresses and identities
 accounting semantics remain unchanged; integrations must explicitly
 distinguish them and never infer backing from the symbol alone.
 
-## Treasury Observatory and self-custodial wallet access (planned)
+## Treasury Observatory and self-custodial wallet access
 
-- 0.45.0: independent static single-page Observatory hosted by Apache,
+- Implemented in 0.45.0: independent static single-page Observatory hosted by Apache,
   with native browser JavaScript, read-only JSON-RPC, exact BigInt
   accounting, optional IndexedDB history and exports. No mandatory
   server-side application, database, wallet or signing capability.
-- Subsequent phase: optional wallet connectivity (Rabby and MetaMask)
-  using EIP-6963 discovery and EIP-1193 providers; display the connected
-  account's verified USDC and managed rUSDC balances, allowance and
-  redeemable value. Handle account/network changes and keep disconnected
-  public observation available.
+- Wallet roadmap priority: (1) direct Ledger hardware signing via the
+  official browser SDK, with supported browsers/devices and clear signing;
+  (2) Ledger through Rabby or MetaMask; (3) standalone Rabby and MetaMask
+  connections. First implement read-only account connection and verified
+  balances/allowance/redeemable value. Extension discovery will use
+  EIP-6963/EIP-1193; handle network/account changes and preserve public
+  disconnected observation. Direct Ledger support is an isolated optional
+  bundled component, not a mandatory backend.
 - Subsequent phase: user-initiated ERC-4626 deposit and redemption from
   the connected wallet, initially on disposable Anvil or a test network.
   Verify chain ID and approved deployment identity, asset, decimals,
@@ -104,13 +107,9 @@ distinguish them and never infer backing from the symbol alone.
   Implement and test atomic minimum-share / minimum-asset or maximum-input
   protections before enabling real funds; previews alone do not enforce
   slippage limits. Respect liquidity-limited exits; no guaranteed return.
-- Support Ledger hardware signing through compatible wallet extensions
-  first; evaluate an isolated optional direct Ledger browser integration
-  later using the official SDK, supported devices, browser transports and
-  clear signing. Do not request seed phrases or private keys, import
-  secret material, retain signing authority, or require blind signing.
-  Direct hardware support may need a separately bundled audited dependency,
-  but does not require a backend.
+- Never request seed phrases or private keys, import secret material,
+  persist signing authority, or require blind signing. Hardware and
+  extension integration must pass independent security and release gates.
 
 Transaction functionality must be separate from the read-only Observatory
 and disabled for unreviewed deployments. No live deposit or public

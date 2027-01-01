@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.44.0 (contracts; dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.45.0 (treasury dashboard; contracts 0.44.0; market dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -66,6 +66,15 @@ with block-consistent NAV, cash flows, liquidity and explicit availability flags
 The [deployment and operations runbook](contracts/OPERATIONS.md) includes
 a reproducible local Anvil demo. No actual yield or public-chain deployment
 is included; the existing bookkeeping token and dashboard remain unchanged.
+
+## Treasury Observatory Dashboard (0.45.0)
+
+The independent [static Treasury Observatory Dashboard](treasury-observatory/README.md)
+reads the 0.44.0 contract through browser JSON-RPC, with block verification,
+local IndexedDB history, exact raw-unit accounting, allocation and historical
+charts, monitoring and exports. Apache serves static files; no backend or
+database server is required. Wallet access and transaction execution are
+future, separately gated features (direct Ledger first).
 
 ## Build and test
 

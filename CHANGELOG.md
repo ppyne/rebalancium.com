@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.45.0 - 2027-01-01
+
+- Add an independent static Treasury Observatory dashboard for Apache, no runtime dependencies.
+- Decode and validate the 0.44.0 read-only ABI, chain ID, block hash and quote availability, using BigInt for accounting.
+- Display NAV, share price, grouped liquidity, allocations, adapter cash-flow P/L, monitoring and deployment metadata.
+- Add optional local IndexedDB history, charts, observed share-price returns, JSON and overview CSV export.
+- Add dependency-free JavaScript unit tests, optional Playwright smoke test and installation instructions.
+- Prioritize future direct Ledger integration, then Ledger through wallet extensions, then standalone extensions.
+- Contracts remain at 0.44.0; no wallet connection, signing, production deployment or transactions.
+
 ## 0.44.0 - 2027-01-01
 
 - Preserve external claims even if rounded NAV is zero; reject nonempty registration/retirement.

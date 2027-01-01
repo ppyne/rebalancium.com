@@ -81,3 +81,10 @@
   atomic, preserve residual claims on retirement, and keep configuration,
   execution and guardian authority separate. Maintain the operations runbook,
   pinned compiler optimizer settings and deployable bytecode sizes.
+
+- Keep treasury-observatory/ standalone and static with native JavaScript;
+  use BigInt for accounting and explicitly mask unavailable quotes. No
+  transaction or wallet calls in the read-only dashboard. Keep secrets out
+  of static configuration. Run its Node unit tests and maintain Apache docs.
+  Future signing integration should prioritize direct Ledger, then Ledger
+  through Rabby/MetaMask, then standalone extensions.
