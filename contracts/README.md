@@ -1,19 +1,20 @@
-# Rebalancium rUSDC accounting vault (0.35.0)
+# Rebalancium smart contracts (0.36.0)
 
 **Local research prototype only. No live deployment, lending, actual yield,
-third-party capital or investment offering.** The current contract only holds
-its underlying token and implements share accounting. Do not send real funds.
+third-party capital or investment offering.** The managed vault aggregates its cash and simulated treasury positions.
+See the [deployment and operations runbook](OPERATIONS.md). Do not send real funds.
 
-## Two separate instruments
+## Three distinct contracts
 
 | Contract | Meaning | Decimals | Transferable | Redeemable |
 | --- | --- | --- | --- | --- |
 | `RUSDC.sol` | Personal external reserve bookkeeping | 6 | No | No |
-| `RUSDCVault.sol` | Experimental ERC-4626 shares backed by the underlying asset | 18 | Yes | According to vault accounting |
+| `RUSDCVault.sol` | Standalone ERC-4626 reference, idle underlying only | 18 | Yes | According to vault accounting |
+| `ManagedRUSDCVault.sol` | Integrated ERC-4626 treasury shares | 18 | Yes | Subject to NAV and liquidity |
 
-Both use the ticker `rUSDC`. Always distinguish by chain ID and contract
+All three use the ticker `rUSDC`. Always distinguish by chain ID and contract
 address, never by symbol. The dashboard's existing reserve registration only
-supports the bookkeeping token. The new vault is not yet integrated.
+supports the bookkeeping token. Neither ERC-4626 vault is integrated into the dashboard.
 
 ## Accounting
 
@@ -30,7 +31,7 @@ scope; rebasing, fee-on-transfer and callback-enabled assets are unsupported.
   to approve the underlying asset to the vault first.
 - `withdraw(assets, receiver, owner)` and `redeem(shares, receiver, owner)` burn
   shares. A third party needs a sufficient share allowance.
-- `totalAssets()` is the vault's actual underlying token balance; `totalSupply()`
+- In the standalone vault, `totalAssets()` is its actual underlying token balance; `totalSupply()`
   is the outstanding share supply. Use `convertToAssets`, `convertToShares`,
   `preview*` and `max*` for estimates rather than assuming a fixed exchange rate.
 - Gains and losses change the amount of assets each share can redeem, not the
@@ -80,10 +81,8 @@ make test-contracts
 
 The only source dependency is OpenZeppelin Contracts 5.4.0, pinned as a Git
 submodule at commit `c64a1edb67b6e3f4a15cca8909c9482ad33a02b0`. Do not
-use `git submodule update --remote` to upgrade it implicitly. The source
-paths and contract code are unchanged. The compilation entry point imports
-both contracts from their original paths without redeclaring them and the
-abstract adapter interface/base.
+use `git submodule update --remote` to upgrade it implicitly. Existing source paths are preserved. The compilation entry point imports
+the contracts from their original paths without redeclaring them.
 
 After the compiler and dependencies are installed, run offline if desired:
 
@@ -106,21 +105,60 @@ permissions, events, all four ERC-4626 operations, transfers, gains, losses,
 rounding and donation attacks. Two additional bounded fuzz tests verify
 conservation of assets and share accounting (512 runs per test, fixed seed).
 The independent adapter suite adds 13 deterministic scenarios and two bounded
-fuzz tests (512 runs each). The separate [Treasury Manager](treasury/README.md) adds 16 deterministic
-scenarios and four bounded fuzz tests. Overall: 48 tests including eight fuzz
-tests (512 runs per test by default).
+fuzz tests (512 runs each). The [Treasury Manager](treasury/README.md) adds 16 deterministic
+scenarios and four bounded fuzz tests. The managed vault adds eight deterministic
+scenarios and two fuzz tests. Overall: 58 tests including ten fuzz tests
+(512 runs per test by default; 40,960 expanded fuzz cases at 4,096 runs each).
 This is not a full invariant suite, a security audit or an ERC-4626
 conformance certification. Updating dependencies and reviewing native tools
 remain necessary despite removing the npm dependency graph.
 
+## Integrated managed vault
+
+`ManagedRUSDCVault` extends the reference vault with a one-time treasury
+binding and immutable operator. All ERC-4626 conversions and previews use:
+
+```
+totalAssets = vault idle + manager idle + sum(registered adapter NAV)
+```
+
+Manager NAV already includes its adapter positions; never add them twice.
+Locked positions remain in NAV but cannot be withdrawn until liquid.
+Deposits/mints issue shares at current NAV and stay as vault idle until the
+operator explicitly funds the treasury. Moving or rebalancing assets neither
+mints shares nor changes total NAV in this exact-transfer mock model.
+
+| Method | Authority and semantics |
+| --- | --- |
+| `bindTreasury(manager)` | Operator, once before shares; verify empty matching manager |
+| `configureTreasury(allocations,idleBps)` | Operator; replace permitted registry and targets |
+| `fundTreasury(assets)` | Operator, unpaused; transfer vault idle with exact temporary approval |
+| `rebalanceTreasury()` | Operator, unpaused; rebalance without changing aggregate NAV |
+| `recallTreasuryLiquidity(assets)` | Operator, including paused; recall exact liquid backing to vault |
+| `recoverTreasuryIdle(assets)` | Operator, including failed quotes; recover known manager cash only |
+| `setPaused(bool)` | Operator; blocks new issuance, funding and rebalance, not holder exits |
+| `totalAssets()` | Aggregate NAV; reverts on unknown NAV or transient accounting |
+| `availableLiquidity()` | Vault cash plus manager liquid backing |
+| `maxWithdraw(owner)` / `maxRedeem(owner)` | Conservative limit from holder entitlement and liquid backing |
+| `deposit/mint/withdraw/redeem` | Standard ERC-4626 holder operations, non-reentrant and exact-transfer checked |
+
+Exits consume vault cash, manager cash, then liquid adapter positions in
+explicit registry order; unexpected execution failure reverts the entire
+transaction. Quote failures intentionally make previews and NAV revert and
+max methods return zero rather than accepting stale prices. This is an
+availability tradeoff, not full ERC-4626 conformance. Zero-value share
+redemptions can burn shares for zero assets; new issuance is blocked when
+NAV is zero and shares remain outstanding. The 12-digit offset can leave
+dust and affect loss allocation. No slippage bounds, real adapter, keeper,
+operator rotation, upgrade, rescue receiver or live deployment exist.
+Adapters must be trusted, not merely ABI-compatible.
+
 ## Next steps / launch gates
 
-See [VISION.md](../VISION.md). The separate adapter interface, base and mock
-position and fixed-weight [Treasury Manager](treasury/README.md) are implemented
-for local tests only, disconnected from the accounting vault. The next phase is
-integrated vault liquidity and redemption policy, followed by verified protocol-
-specific adapters; only later dynamic optimization.
-Before any real
-funds, review accounting, liquidity, blocked transfers, slippage, adversarial
-behavior, position caps, emergency exit, monitoring and independent audit.
-No deployment script or mainnet addresses are included in this milestone.
+See [VISION.md](../VISION.md), [adapter specification](adapters/README.md),
+[manager specification](treasury/README.md) and [operating runbook](OPERATIONS.md).
+The next phase is individually verified protocol-specific adapters and
+fork tests; only later dynamic optimization. Before real funds, review
+accounting, liquidity, blocked transfers, slippage, adversarial behavior,
+operator governance, emergency exit, monitoring and independent audit.
+The included script deploys mocks only to disposable local Anvil.

@@ -30,7 +30,7 @@ contract RUSDCVault is ERC4626 {
     }
 
     /// @dev Reject a positive deposit that would otherwise mint zero shares.
-    function _deposit(address caller, address receiver, uint256 assets, uint256 shares) internal override {
+    function _deposit(address caller, address receiver, uint256 assets, uint256 shares) internal virtual override {
         if (assets != 0 && shares == 0) revert ZeroShares();
         super._deposit(caller, receiver, assets, shares);
     }

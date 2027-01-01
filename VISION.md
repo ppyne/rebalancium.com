@@ -14,8 +14,12 @@ including exact vault-only transfers, NAV versus available liquidity, and
 failure simulation. Version 0.35.0 implements a separate
 [Treasury Manager](contracts/treasury/README.md) with fixed capped allocations,
 idle targets, liquidity-limited mock rebalancing, and exact NAV conservation.
-The manager is not connected to the existing accounting vault. Integrated
-vault liquidity/redemption policy and real protocol adapters remain open.
+Version 0.36.0 connects a separate managed ERC-4626 vault to that manager:
+share valuation reflects combined vault cash and managed position NAV,
+with conservative liquidity limits and exact atomic exits. The original
+accounting vault stays idle-only. The [local operating runbook](contracts/OPERATIONS.md)
+includes a reproducible Anvil deployment. Real protocol adapters, slippage,
+production governance and audit remain open.
 
 ## Investment thesis
 

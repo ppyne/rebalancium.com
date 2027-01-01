@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.36.0 - 2027-01-01
+
+- Add a distinct ManagedRUSDCVault integrating ERC-4626 share valuation with
+  vault idle cash and the entire manager NAV, without double counting.
+- Bind the empty manager once; add explicit operator configuration, funding,
+  rebalancing, pause, liquidity recall and idle recovery. No arbitrary
+  withdrawal destination or privileged share issuance.
+- Add manager liquidity snapshots and exact cash-first adapter liquidation.
+  Conservative exits during illiquidity, atomic rollback and fail-closed quotes.
+- Add ten integration tests, including two fuzz tests. All 58 tests pass
+  locally with 4,096 runs per fuzz test (40,960 total fuzz cases).
+- Document contract inventory, roles and deployment/configuration/operations;
+  verify the local Anvil deployment and gain/loss/withdrawal demo. No live
+  protocol integration, live assets or dashboard changes.
+
 ## 0.35.0 - 2027-01-01
 
 - Add a standalone single-vault Treasury Manager with explicit adapter allowlist,

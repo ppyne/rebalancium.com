@@ -8,7 +8,7 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 import {IYieldAdapter} from "../adapters/IYieldAdapter.sol";
 
 /// @notice Experimental fixed-weight treasury controller. Local mocks only.
-/// @dev The existing ERC-4626 vault is NOT connected. All arithmetic uses raw
+/// @dev Bound to one controller, including the experimental managed vault. All arithmetic uses raw
 ///      underlying units. Rebalancing requires exact NAV conservation; future
 ///      real adapters need explicit bounded slippage and liquidity policies.
 contract TreasuryManager is ReentrancyGuard {
@@ -47,6 +47,7 @@ contract TreasuryManager is ReentrancyGuard {
     error NonEmptyAdapter(address adapter);
     error ZeroAmount();
     error InsufficientIdle();
+    error InsufficientLiquidity(uint256 requested, uint256 available);
     error UnexpectedAssetDelta();
     error UnexpectedPositionDelta(address adapter);
     error UnexpectedNAV();
@@ -55,6 +56,7 @@ contract TreasuryManager is ReentrancyGuard {
     event ConfigurationUpdated(uint256 indexed nonce, uint16 idleWeightBps, uint256 count);
     event Funded(uint256 assets);
     event IdleReturned(uint256 assets);
+    event LiquidityReturned(uint256 assets, uint256 liquidated);
     event Rebalanced(uint256 totalAssets, uint256 idleAssets, uint256 withdrawn, uint256 deposited, bool effectiveTargetsMet);
 
     constructor(IERC20 asset_, address vault_) {
@@ -120,6 +122,14 @@ contract TreasuryManager is ReentrancyGuard {
     function totalAssets() external view notBusy returns (uint256) { return _snapshot().total; }
     function snapshot() external view notBusy returns (Snapshot memory) { return _snapshot(); }
 
+    /// @notice Consistent NAV and conservative liquid backing in one view.
+    /// @dev Any unavailable adapter quote reverts; never replace it with zero NAV.
+    function liquiditySnapshot() external view notBusy returns (uint256 nav, uint256 liquid) {
+        Snapshot memory s = _snapshot();
+        (, liquid) = _liquidity(s);
+        nav = s.total;
+    }
+
     /// @notice Pull exactly assets from the bound vault into idle treasury cash.
     /// @dev Does not allocate or mint shares; requires an underlying allowance.
     function fund(uint256 assets) external onlyVault nonReentrant {
@@ -142,6 +152,47 @@ contract TreasuryManager is ReentrancyGuard {
         asset.safeTransfer(vault, assets);
         _checkMovement(beforeIdle, asset.balanceOf(address(this)), beforeVault, asset.balanceOf(vault), assets);
         emit IdleReturned(assets);
+    }
+
+    /// @notice Return exactly assets to the bound vault, liquidating only the
+    ///         shortfall after idle cash. Registry order is deterministic.
+    /// @dev Any unexpected failure reverts every earlier liquidation and transfer.
+    ///      The configured idle target is a rebalancing target, not a withdrawal lock.
+    function returnLiquidity(uint256 assets) external onlyVault nonReentrant {
+        if (assets == 0) revert ZeroAmount();
+        Snapshot memory s = _snapshot();
+        (uint256[] memory quotes, uint256 available) = _liquidity(s);
+        if (assets > available) revert InsufficientLiquidity(assets, available);
+        uint256 remaining = assets > s.idle ? assets - s.idle : 0;
+        uint256 liquidated = remaining;
+        for (uint256 i; i < allocations.length && remaining != 0; ++i) {
+            uint256 amount = Math.min(remaining, quotes[i]);
+            if (amount == 0) continue;
+            _withdrawExact(allocations[i].adapter, amount, s.positions[i]);
+            s.positions[i] -= amount;
+            remaining -= amount;
+        }
+        if (remaining != 0) revert InsufficientLiquidity(assets, assets - remaining);
+        uint256 beforeIdle = asset.balanceOf(address(this));
+        if (beforeIdle < assets) revert InsufficientIdle();
+        uint256 beforeVault = asset.balanceOf(vault);
+        asset.safeTransfer(vault, assets);
+        _checkMovement(beforeIdle, asset.balanceOf(address(this)), beforeVault, asset.balanceOf(vault), assets);
+        Snapshot memory finish = _snapshot();
+        if (finish.total != s.total - assets) revert UnexpectedNAV();
+        for (uint256 i; i < allocations.length; ++i) {
+            if (finish.positions[i] != s.positions[i]) revert UnexpectedPositionDelta(address(allocations[i].adapter));
+        }
+        emit LiquidityReturned(assets, liquidated);
+    }
+
+    function _liquidity(Snapshot memory s) private view returns (uint256[] memory quotes, uint256 available) {
+        quotes = new uint256[](allocations.length);
+        available = s.idle;
+        for (uint256 i; i < allocations.length; ++i) {
+            quotes[i] = Math.min(s.positions[i], allocations[i].adapter.maxWithdraw());
+            available += quotes[i];
+        }
     }
 
     /// @notice Rebalance to effective capped fixed targets, as liquidity permits.

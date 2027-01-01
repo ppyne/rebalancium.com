@@ -3,7 +3,7 @@
 An open-source quantitative portfolio engine for algorithmic rebalancing,
 historical backtesting, and future decentralized execution.
 
-**Version:** 0.35.0 (contracts; dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
+**Version:** 0.36.0 (contracts; dashboard 0.32.0; core 0.18.0) | **License:** BSD-3-Clause |
 **Website:** [rebalancium.com](https://rebalancium.com)
 
 **Preserve capital. Participate in growth. Minimize friction.**
@@ -36,16 +36,14 @@ service. The existing personal rUSDC bookkeeping token is not this future
 asset-backed share, even though both use the same symbol. Distinguish the
 contracts by chain ID and address, never by symbol alone.
 
-The first experimental [rUSDC ERC-4626 accounting vault](contracts/README.md)
-is implemented in `contracts/RUSDCVault.sol` for local testing only. It holds
-idle underlying assets. The separate [yield adapter layer](contracts/adapters/README.md)
-now defines a common interface, shared access/transfer controls and a locally
-simulated lending position; it is not connected to the vault or any real
-protocol. The separate [Treasury Manager](contracts/treasury/README.md) now supports
-fixed capped allocations, a cash target and mock-only rebalancing subject to
-liquidity and capacity. It remains disconnected from the accounting vault.
-No actual yield or public chain deployment is included. The existing
-bookkeeping token and dashboard remain unchanged.
+The original experimental [rUSDC ERC-4626 accounting vault](contracts/README.md)
+remains idle-only. Version 0.36.0 introduces `ManagedRUSDCVault.sol`, whose NAV
+includes its cash and the entire [Treasury Manager](contracts/treasury/README.md)
+portfolio. The manager uses fixed capped targets, mock-only
+[yield adapters](contracts/adapters/README.md), and liquidity-aware exits.
+The [deployment and operations runbook](contracts/OPERATIONS.md) includes
+a reproducible local Anvil demo. No actual yield or public-chain deployment
+is included; the existing bookkeeping token and dashboard remain unchanged.
 
 ## Build and test
 

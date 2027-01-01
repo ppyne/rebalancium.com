@@ -35,3 +35,8 @@
   explicitly approved adapter identities, an idle target and exact local
   conservation checks. Do not connect real funds or relax NAV/transfer checks
   without reviewing integrated redemption liquidity and protocol-specific risk.
+
+- Maintain contract-level documentation and the deployment/configuration/
+  operations runbook whenever changing contract interfaces or behavior.
+  Keep mock deployments strictly on disposable local Anvil. Managed vault NAV
+  counts manager NAV once and must never equate unknown valuations with zero.

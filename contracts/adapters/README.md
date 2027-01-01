@@ -1,8 +1,9 @@
-# Yield adapter interface (0.34.0)
+# Yield adapter interface (0.36.0)
 
-**Local research only.** No real protocol integrations, treasury manager,
-allocation, or mainnet deployment exist in this milestone. The existing
-`RUSDCVault.sol` is unchanged and still holds only idle underlying assets.
+**Local research only.** The mock adapters can now be registered with the
+[Treasury Manager](../treasury/README.md) bound to the managed vault.
+The original `RUSDCVault.sol` holds idle assets only. No real protocol or
+mainnet deployment exists. See [operations](../OPERATIONS.md).
 
 ## Separation of concerns
 
@@ -78,9 +79,10 @@ simulation of a lending position, not an actual yield or guarantee.
 The standalone [Treasury Manager](../treasury/README.md) introduced in 0.35.0
 registers explicitly approved mock positions, counts idle cash plus each NAV
 once, and uses fixed configurable capped weights with liquidity-limited
-rebalancing and exact NAV checks. It is not connected to the accounting vault.
-Integrated liquidity/redemption, emergency exit, bounded execution slippage
-and real protocol controls remain to be designed. Fixed configurable weights
+rebalancing and exact NAV checks. The managed vault now includes this NAV
+and can recall available liquidity; the original accounting vault is still
+idle-only. Production emergency policies, bounded execution slippage and
+real protocol controls remain to be designed. Fixed configurable weights
 come before dynamic optimization. Protocol-specific adapters will
 need their own failure, rounding, authorization and liquidity tests; positive
 NAV does not imply immediate redemption liquidity. No real assets or public

@@ -1,4 +1,4 @@
-# Fixed-weight Treasury Manager (0.35.0)
+# Fixed-weight Treasury Manager (0.36.0)
 
 **Local research prototype only.** `TreasuryManager.sol` is independent of
 `RUSDCVault.sol`; the existing ERC-4626 accounting vault has no manager link
@@ -15,8 +15,8 @@ an authentication of native USDC or trusted source code. Each registered
 adapter must identify exactly that asset and the manager as its controller.
 The vault alone may fund, configure, rebalance and recover idle assets; there
 is no owner EOA, arbitrary recipient, arbitrary call, proxy or rescue route.
-A future vault must explicitly authorize these operations and enforce
-shareholder accounting, execution and emergency policies. Adapter
+The managed vault explicitly authorizes these operations and enforces
+shareholder accounting and local liquidity policy. Adapter
 implementations and controller code must be reviewed/authenticated before
 any real funds are used.
 
@@ -127,13 +127,21 @@ conservation and allocation behavior under varying weights, caps, gains,
 losses and liquidity, with 512 runs each by default. These are engineering
 tests, not an independent audit or a complete invariant suite.
 
-## Next: integrated vault and liquidity policy
+## Integrated liquidity and redemption policy (0.36.0)
 
-Design the ERC-4626-to-manager integration explicitly, including combined
-vault idle assets plus manager NAV without double counting, share previews,
-conservative `maxWithdraw` / `maxRedeem`, bounded position liquidation,
-allowance lifecycle, deposits/withdrawals during illiquidity, emergency and
-authorized rebalancing controls, and lifecycle/deployment binding. Then test
-with mocks before introducing individually reviewed real protocol adapters.
-Do not enable real assets or public issuance before the technical and legal
-gates in [VISION.md](../../VISION.md) are met.
+`liquiditySnapshot()` returns NAV and liquid backing in the same call.
+Liquid backing is manager cash plus the sum of each adapter's quoted
+withdrawable amount capped at its position NAV. Failed quotes revert.
+`returnLiquidity(assets)` is vault-only: it rejects zero amounts or inadequate
+aggregate liquidity, consumes manager cash first and then withdraws the
+shortfall in registry order. It sends exactly the requested amount to the
+bound vault and emits `LiquidityReturned(assets,liquidated)`. Any unexpected
+token or position delta or NAV change reverts atomically. Manager NAV must
+decrease by precisely the returned amount; the managed vault's combined NAV
+does not change until an actual holder withdrawal. `returnIdle` remains
+available as a known-cash recovery path even if adapter quotes fail.
+
+The managed vault tests cover these calls, share pricing, illiquidity,
+rollback and paused emergency operation. For deployment and usage see the
+[operations runbook](../OPERATIONS.md). Real adapters and independent audit
+remain prerequisites for any live funds.
